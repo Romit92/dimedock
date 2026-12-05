@@ -1,6 +1,6 @@
 {
-  "name": "Kharcha",
-  "short_name": "Kharcha",
+  "name": "Dime Dock",
+  "short_name": "Dime Dock",
   "description": "Personal expense tracker. On-device, private.",
   "id": "./",
   "start_url": "./",

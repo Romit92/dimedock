@@ -1,4 +1,4 @@
-/* Kharcha db.js — IndexedDB storage, seed data, helpers. All on-device. */
+/* Dime Dock db.js — IndexedDB storage, seed data, helpers. All on-device. */
 (function () {
   const DB_NAME = 'kharcha-db';
   const DB_VER = 1;

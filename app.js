@@ -1,4 +1,4 @@
-/* Kharcha app.js — router + views */
+/* Dime Dock app.js — router + views */
 (function () {
   const $app = document.getElementById('app');
   let TXS = [];
@@ -552,11 +552,11 @@
     const catChips = CATS.slice(0, 5).map(c => `<button class="fchip ${parsed.category === c.id ? 'on' : ''}" data-cc="${c.id}">${esc(c.name === 'Food' ? 'Food & Tea' : c.name)}</button>`).join('') + `<button class="fchip">+ New</button>`;
 
     root.innerHTML = `<div style="padding-top:6px">
-      <div class="crumb">PhonePe › Share › <b>Kharcha</b></div>
+      <div class="crumb">PhonePe › Share › <b>Dime Dock</b></div>
       <div class="sheet">
         <div class="sheet-handle"></div>
         <div class="src-row">
-          <div class="avatar sm" style="background:linear-gradient(135deg,#35dfa4,#0f9d6e);color:var(--acc-ink)">K</div>
+          <div class="avatar sm" style="background:linear-gradient(135deg,#35dfa4,#0f9d6e);color:var(--acc-ink)">D</div>
           <span class="dim" style="font-size:16.5px">Read from your PhonePe receipt</span>
           <span class="src-badge">${parsed.amount ? 'Auto-filled' : 'Ready'}</span>
         </div>
@@ -797,7 +797,7 @@
         <button class="pay-opt-row" data-app="any"><div class="avatar sm" style="background:#0f2e25;color:#3fd68f">B</div><div class="pr-main"><div class="pr-name">Other UPI app</div><div class="pr-sub">Paytm, BHIM, bank apps</div></div><span class="chev">›</span></button>
       </div>
       <p class="muted-note">If an app refuses the pre-filled UPI ID, it still opens — enter ${esc(l.upiId || 'the lender UPI ID')} by hand.</p>
-      <p class="muted-note">After paying, tap Share on the receipt and pick Kharcha. Balance updates by itself.</p>
+      <p class="muted-note">After paying, tap Share on the receipt and pick Dime Dock. Balance updates by itself.</p>
       <button class="as-btn" data-x="1" style="text-align:center;color:var(--dim)">Cancel</button>
     </div>`;
     document.body.appendChild(sh);
@@ -813,7 +813,7 @@
       window.location.href = url;
       if (app !== 'any') { const t0 = Date.now(); setTimeout(() => { if (!document.hidden && Date.now() - t0 < 2500) window.location.href = `upi://pay?${params}`; }, 1200); }
       sh.remove();
-      toast('After paying, share the receipt to Kharcha');
+      toast('After paying, share the receipt to Dime Dock');
     });
   }
 
@@ -901,8 +901,8 @@
       <p class="dim" style="font-size:17px;line-height:1.55;margin-top:18px">Pick how to bring in your loans and credit cards. You decide what gets imported, and nothing leaves your phone.</p>
       <div class="imp-card">
         <div class="ic-head">Upload credit report <span class="badge-now">Available now</span></div>
-        <div class="ic-sub">Download your free CIBIL or Experian report once a year, then share the PDF with Kharcha.</div>
-        <div class="step-row"><span class="sn">1</span>Open the report PDF, tap Share, pick Kharcha</div>
+        <div class="ic-sub">Download your free CIBIL or Experian report once a year, then share the PDF with Dime Dock.</div>
+        <div class="step-row"><span class="sn">1</span>Open the report PDF, tap Share, pick Dime Dock</div>
         <div class="step-row"><span class="sn">2</span>App reads it on your phone</div>
         <div class="step-row"><span class="sn">3</span>You see every loan and card, tick the ones to add</div>
       </div>
@@ -1031,10 +1031,26 @@
     await DB.open();
     await K.seedIfEmpty();
     await K.seedLoans();
-    if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+    if ('serviceWorker' in navigator && location.protocol.startsWith('http') && !window.KharchaNative) {
       try { navigator.serviceWorker.register('sw.js'); } catch (e) { /* non-fatal */ }
     }
     if (!location.hash) location.hash = '#/home';
     route();
+    window.__checkShare = async function () {
+      if (!window.KharchaNative) return;
+      const j = KharchaNative.takeShare();
+      if (!j) return;
+      const o = JSON.parse(j);
+      const item = { title: o.title || '', text: o.text || '', url: '', ts: Date.now() };
+      if (o.b64) {
+        const bin = atob(o.b64); const u = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+        item.hasImage = true; item.blob = new Blob([u], { type: o.mime || 'image/png' });
+      }
+      await DB.shareClear();
+      await DB.sharePut(item);
+      if (location.hash === '#/share') route(); else location.hash = '#/share';
+    };
+    window.__checkShare();
   })();
 })();
