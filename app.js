@@ -233,7 +233,7 @@
   }
 
   /* ---------------- Add ---------------- */
-  const addState = { amount: '', cat: 'food', pay: 'upi', kind: 'expense', editId: null };
+  const addState = { amount: '', cat: 'food', pay: 'upi', kind: 'expense', editId: null, ts: null, cardId: null };
   const CAT_COLORS = ['#f5b04c', '#6ea8fe', '#f06ba8', '#3fd68f', '#a48cf5', '#e5645f', '#3ec9b0', '#d8c94a', '#9aa7b5', '#ff8a5b'];
   function tint(hex) {
     const n = parseInt(hex.slice(1), 16), r = n >> 16, g = (n >> 8) & 255, b = n & 255;
@@ -284,12 +284,16 @@
     const editId = params.get('edit');
     if (editId) {
       const t = TXS.find(x => x.id === editId);
-      if (t) { addState.amount = String(t.amount); addState.cat = t.category; addState.pay = t.method; addState.kind = t.type; addState.editId = t.id; }
+      if (t) { addState.amount = String(t.amount); addState.cat = t.category; addState.pay = t.method; addState.kind = t.type; addState.editId = t.id; addState.ts = t.ts; addState.cardId = t.cardId || null; }
     } else if (!addState._keep) {
-      addState.amount = ''; addState.cat = 'food'; addState.pay = 'upi'; addState.kind = 'expense'; addState.editId = null;
+      addState.amount = ''; addState.cat = 'food'; addState.pay = 'upi'; addState.kind = 'expense'; addState.editId = null; addState.ts = null; addState.cardId = null;
     }
     addState._keep = false;
     const now = new Date();
+    const when = addState.ts ? new Date(addState.ts) : now;
+    const p2 = n => String(n).padStart(2, '0');
+    const dkey = `${when.getFullYear()}-${p2(when.getMonth() + 1)}-${p2(when.getDate())}`;
+    const tkey = `${p2(when.getHours())}:${p2(when.getMinutes())}`;
     const amt = addState.amount || '0';
     const [int, dec] = amt.split('.');
     const amtFmt = Number(int || 0).toLocaleString('en-IN') + (dec !== undefined ? '.' + dec : '');
@@ -297,11 +301,16 @@
     const catCells = CATS.map(c => `<button class="cp ${addState.cat === c.id ? 'on' : ''}" data-c="${c.id}">${avatar(c)}<span>${esc(c.name)}</span></button>`).join('') +
       (CATS.some(c => c.custom) ? '' : `<button class="cp" data-newcat="1"><div class="avatar" style="background:transparent;border:1.5px dashed #2a3542;color:var(--dim)">+</div><span>New</span></button>`);
 
+    const accD = await loadAcc();
+    const allCards = [...accD.cards, ...accD.banks];
+    const listFor = p => p === 'card' ? allCards : accD.banks;
+    const defFor = p => { const l = listFor(p); return (l.find(x => x.id === addState.cardId) || (p === 'card' ? accD.cards[0] : accD.banks[0]) || {}); };
+    const cardSub = p => { const d = defFor(p); return d.id ? cardLabel(d) : ''; };
     const pays = [
       { id: 'upi', t: 'UPI', s: 'PhonePe' },
-      { id: 'card', t: 'Card', s: 'HDFC ••4821' },
+      { id: 'card', t: 'Card', s: cardSub('card') },
       { id: 'cash', t: 'Cash', s: '' },
-      { id: 'bank', t: 'Bank', s: '' },
+      { id: 'bank', t: 'Bank', s: cardSub('bank') },
     ];
     const payCells = pays.map(p => `<button class="pay-opt ${addState.pay === p.id ? 'on' : ''}" data-p="${p.id}"><div class="po-t ${addState.pay === p.id ? 'on2' : ''}">${p.t}</div>${p.s ? `<div class="po-s">${p.s}</div>` : ''}</button>`).join('');
 
@@ -315,7 +324,11 @@
         ${['expense', 'income', 'transfer'].map(k => `<button class="${addState.kind === k ? 'on' : ''}" data-k="${k}">${k[0].toUpperCase() + k.slice(1)}</button>`).join('')}
       </div>
       <div class="amt-display"><span class="rs">₹</span>${amtFmt}</div>
-      <div class="amt-date">Today, ${fmtDay(now)} · ${fmtTime(now)}</div>
+      <div class="amt-date dt-row">
+        <label class="dt-pill"><span>${sameDay(when, now) ? 'Today' : ''}${sameDay(when, now) ? ', ' : ''}${fmtDay(when)}</span><input type="date" id="add-d" value="${dkey}"></label>
+        <label class="dt-pill"><span>${fmtTime(when)}</span><input type="time" id="add-t" value="${tkey}"></label>
+        ${addState.ts ? '<button class="dt-now" id="add-now">Now</button>' : ''}
+      </div>
       <div class="section-label cat-head" style="margin-top:26px"><span>CATEGORY</span>${CATS.some(c => c.custom) ? '<button class="new-pill" data-newcat="1">+ New</button>' : ''}</div>
       <div class="cat-pick ${CATS.some(c => c.custom) ? 'scroll' : ''}">${catCells}</div>
       <div class="section-label" style="margin-top:24px">PAID WITH</div>
@@ -331,10 +344,26 @@
     </div>`;
 
     const selEl = root.querySelector('.cat-pick .cp.on'); if (selEl && selEl.scrollIntoView) selEl.scrollIntoView({ block: 'nearest' });
+    const setWhen = () => {
+      const d = root.querySelector('#add-d').value, tt = root.querySelector('#add-t').value;
+      if (!d || !tt) return;
+      const [y, mo, da] = d.split('-').map(Number), [hh, mm] = tt.split(':').map(Number);
+      addState.ts = new Date(y, mo - 1, da, hh, mm).getTime(); addState._keep = true; viewAdd(root, new URLSearchParams());
+    };
+    root.querySelector('#add-d').addEventListener('change', setWhen);
+    root.querySelector('#add-t').addEventListener('change', setWhen);
+    const nowB = root.querySelector('#add-now'); if (nowB) nowB.addEventListener('click', () => { addState.ts = null; addState._keep = true; viewAdd(root, new URLSearchParams()); });
     root.querySelectorAll('[data-k]').forEach(b => b.addEventListener('click', () => { addState.kind = b.dataset.k; addState._keep = true; viewAdd(root, new URLSearchParams()); }));
     root.querySelectorAll('[data-c]').forEach(b => b.addEventListener('click', () => { addState.cat = b.dataset.c; addState._keep = true; viewAdd(root, new URLSearchParams()); }));
     root.querySelectorAll('[data-newcat]').forEach(b => b.addEventListener('click', () => newCatSheet((c) => { addState.cat = c.id; addState._keep = true; viewAdd(root, new URLSearchParams()); })));
-    root.querySelectorAll('[data-p]').forEach(b => b.addEventListener('click', () => { addState.pay = b.dataset.p; addState._keep = true; viewAdd(root, new URLSearchParams()); }));
+    root.querySelectorAll('[data-p]').forEach(b => b.addEventListener('click', () => {
+      const p = b.dataset.p, l = (p === 'card' || p === 'bank') ? listFor(p) : [];
+      const re = () => { addState._keep = true; viewAdd(root, new URLSearchParams()); };
+      if ((p === 'card' || p === 'bank') && addState.pay === p && l.length > 1) { pickCardSheet(l, defFor(p).id, (id) => { addState.cardId = id; re(); }); return; }
+      addState.pay = p;
+      if (p === 'card' || p === 'bank') addState.cardId = defFor(p).id || null; else addState.cardId = null;
+      re();
+    }));
     root.querySelectorAll('[data-n]').forEach(b => b.addEventListener('click', async () => {
       const n = b.dataset.n;
       if (n === 'back') addState.amount = addState.amount.slice(0, -1);
@@ -353,14 +382,14 @@
       if (!val || val <= 0) { toast('Enter an amount'); addState._keep = true; viewAdd(root, new URLSearchParams()); return; }
       if (addState.editId) {
         const t = TXS.find(x => x.id === addState.editId);
-        Object.assign(t, { amount: Math.round(val * 100) / 100, category: addState.cat, method: addState.pay, type: addState.kind });
+        Object.assign(t, { amount: Math.round(val * 100) / 100, category: addState.cat, method: addState.pay, type: addState.kind, ts: addState.ts || t.ts, cardId: (addState.pay === 'card' || addState.pay === 'bank') ? (defFor(addState.pay).id || null) : null });
         await DB.putTx(t); toast('Updated');
       } else {
         await DB.putTx({
           id: uid(), type: addState.kind, merchant: addState.kind === 'income' ? 'Income' : 'Manual entry',
           amount: Math.round(val * 100) / 100, category: addState.cat, method: addState.pay,
-          app: addState.pay === 'upi' ? 'PhonePe' : '', account: addState.pay === 'card' ? 'HDFC Card' : '',
-          note: '', ts: Date.now(), source: 'manual',
+          app: addState.pay === 'upi' ? 'PhonePe' : '', account: (addState.pay === 'card' || addState.pay === 'bank') ? (defFor(addState.pay).name || '') : '', cardId: (addState.pay === 'card' || addState.pay === 'bank') ? (defFor(addState.pay).id || null) : null,
+          note: '', ts: addState.ts || Date.now(), source: 'manual',
         });
         toast('Saved');
       }
@@ -369,68 +398,264 @@
   }
 
   /* ---------------- Insights ---------------- */
-  let insRange = 'Month';
-  async function viewInsights(root) {
+  let insRange = 'Month', insBar = null, insAllMerch = false, insAllCats = false, insTab = 'insights', cardTab = 'credit';
+  function insPeriod(range, now) {
+    const y = now.getFullYear(), m = now.getMonth(), d0 = new Date(y, m, now.getDate());
+    const end = new Date(d0.getTime() + 864e5);
+    if (range === 'Week') { const st = new Date(d0.getTime() - 6 * 864e5); return { st, en: end, pst: new Date(st.getTime() - 7 * 864e5), pen: st, label: 'Last 7 days' }; }
+    if (range === '3 months') { const st = new Date(y, m - 2, 1); return { st, en: end, pst: new Date(y, m - 5, 1), pen: st, label: 'Last 3 months' }; }
+    if (range === 'Year') { const st = new Date(y, m - 11, 1); return { st, en: end, pst: new Date(y, m - 23, 1), pen: st, label: 'Last 12 months' }; }
+    const st = new Date(y, m, 1); return { st, en: end, pst: new Date(y, m - 1, 1), pen: st, label: now.toLocaleDateString('en-IN', { month: 'short' }) + ' so far' };
+  }
+  function insCsv(list) {
+    const q = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+    const rows = [['Date', 'Merchant', 'Category', 'Method', 'Amount', 'Note'].join(',')];
+    list.sort((a, b) => a.ts - b.ts).forEach(t => rows.push([dayKey(new Date(t.ts)), q(t.merchant), q(catById(t.category).name), t.method || '', t.amount, q(t.note)].join(',')));
+    return rows.join('\n');
+  }
+  async function loadAcc() {
+    const acc = await DB.kvGet('accounts', null);
+    let ch = false;
+    (acc.cards || []).forEach(c => { if (!c.since) { c.since = Date.now(); c.opening = c.due || 0; c.paid = 0; ch = true; } });
+    (acc.banks || []).forEach(b => { if (!b.since) { b.since = Date.now(); b.opening = b.bal || 0; ch = true; } });
+    if (ch) await DB.kvSet('accounts', acc);
+    return acc;
+  }
+  function cardOf(t, acc) {
+    if (t.cardId) return t.cardId;
+    if (t.method === 'card') return acc.cards[0] && acc.cards[0].id;
+    if (t.method === 'bank') return acc.banks[0] && acc.banks[0].id;
+    return null;
+  }
+  function cardStats(acc, txs, now) {
+    const mk = monthKey(now);
+    const mine = id => txs.filter(t => cardOf(t, acc) === id);
+    const credit = (acc.cards || []).map(c => {
+      const all = mine(c.id), since = all.filter(t => t.type === 'expense' && t.ts >= c.since);
+      const spent = since.reduce((s, t) => s + t.amount, 0);
+      const used = Math.max(0, (c.opening || 0) + spent - (c.paid || 0));
+      const month = all.filter(t => t.type === 'expense' && monthKey(new Date(t.ts)) === mk).reduce((s, t) => s + t.amount, 0);
+      return { c, used, avail: Math.max(0, c.limit - used), pct: c.limit ? Math.min(100, Math.round(used / c.limit * 100)) : 0, month, count: since.length };
+    });
+    const debit = (acc.banks || []).map(b => {
+      const all = mine(b.id).filter(t => t.ts >= b.since);
+      const out = all.filter(t => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
+      const inn = all.filter(t => t.type === 'income').reduce((s, t) => s + t.amount, 0);
+      const month = mine(b.id).filter(t => t.type === 'expense' && monthKey(new Date(t.ts)) === mk).reduce((s, t) => s + t.amount, 0);
+      return { b, bal: (b.opening || 0) + inn - out, out, inn, month, count: all.length };
+    });
+    return { credit, debit };
+  }
+  const cardLabel = (x) => { const n = (x.name || '').replace(/ credit card$/i, '').split(' ')[0]; return n + (x.num ? ' ••' + x.num : ''); };
+  function pickCardSheet(list, cur, cb) {
+    const sh = document.createElement('div'); sh.className = 'action-sheet';
+    sh.innerHTML = `<div class="as-body" style="padding-bottom:26px"><div class="sheet-handle"></div>
+      <div style="text-align:center;font-size:20px;font-weight:700;margin:4px 0 8px">Choose card</div>
+      ${list.map(x => `<button class="as-btn" data-id="${x.id}" style="display:flex;justify-content:space-between">${esc(x.name)}${x.num ? ' ••' + esc(x.num) : ''}<span style="color:var(--acc)">${x.id === cur ? '✓' : ''}</span></button>`).join('')}
+      <button class="as-btn" data-x="1" style="text-align:center;color:var(--dim)">Cancel</button></div>`;
+    document.body.appendChild(sh);
+    sh.addEventListener('click', (e) => { if (e.target === sh || e.target.dataset.x) { sh.remove(); return; } const id = e.target.closest('[data-id]'); if (id) { sh.remove(); cb(id.dataset.id); } });
+  }
+  function insHead(right) {
+    return `<div class="row-between"><div class="h-tabs"><button class="${insTab === 'insights' ? 'on' : ''}" data-itab="insights">Insights</button><span>/</span><button class="${insTab === 'accounts' ? 'on' : ''}" data-itab="accounts">Accounts</button></div>${right || ''}</div>`;
+  }
+  function bindHead(root) {
+    root.querySelectorAll('[data-itab]').forEach(b => b.addEventListener('click', () => { insTab = b.dataset.itab; viewInsights(root); }));
+  }
+  async function viewCards(root) {
+    const acc = await loadAcc();
     const now = new Date();
-    const mTx = TXS.filter(t => t.type === 'expense' && monthKey(new Date(t.ts)) === monthKey(now));
+    const mo = now.toLocaleDateString('en-IN', { month: 'short' });
+    const st = cardStats(acc, TXS, now);
+    const fd = ts => new Date(ts).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+    let body = '', note = '';
+    if (cardTab === 'credit') {
+      body = st.credit.map(x => { const cc = x.c;
+        return `<div class="cc-card"><div class="cc-top"><span>${esc(cc.name)}</span><span>Due ${cc.dueDate} ${mo}</span></div>
+          <div class="cc-amt">${INR(x.used)} <small>used</small></div><div class="cc-num">•••• ${esc(cc.num)}</div></div>
+          <div class="limit-card"><div class="row-between"><span class="dim">Credit limit used</span><span class="dim">${INR(x.used)} / ${INR(cc.limit)}</span></div>
+          <div class="bar"><div style="width:${x.pct}%;background:linear-gradient(90deg,#35dfa4,#f5b04c)"></div></div>
+          <div class="row-between" style="margin-top:12px"><span class="dim">${x.pct}% used</span><span class="dim">${INR(x.avail)} available</span></div>
+          <div class="row-between" style="margin-top:12px"><span class="dim">Spent in ${mo}</span><b>${INR(x.month)}</b></div>
+          <button class="as-btn" data-pay="${cc.id}" style="margin-top:10px;text-align:center;color:var(--acc)">Record bill payment</button></div>`;
+      }).join('') || '<div class="empty" style="margin-top:30px">No credit cards yet</div>';
+      if (st.credit.length) note = 'Used = amount when added + expenses you log on the card, minus payments you record.';
+    } else {
+      body = st.debit.map(x => `<div class="cc-card dc-card"><div class="cc-top"><span>${esc(x.b.name).toUpperCase()}</span><span>DEBIT</span></div>
+          <div class="cc-amt">${INR(x.bal)} <small>balance</small></div><div class="cc-num" style="font-size:16px;letter-spacing:1px">${x.b.num ? '•••• ' + esc(x.b.num) + ' · ' : ''}${esc(x.b.sub || '')}</div></div>
+          <div class="limit-card"><div class="row-between"><span class="dim">Spent in ${mo}</span><b>${INR(x.month)}</b></div>
+          <div class="row-between" style="margin-top:12px"><span class="dim">Money in, since ${fd(x.b.since)}</span><b>${INR(x.inn)}</b></div>
+          <div class="row-between" style="margin-top:12px"><span class="dim">Money out, since ${fd(x.b.since)}</span><b>${INR(x.out)}</b></div></div>`).join('') || '<div class="empty" style="margin-top:30px">No debit cards yet</div>';
+      if (st.debit.length) note = 'Balance = balance when added + income, minus expenses you log with this card or Bank.';
+    }
+    root.innerHTML = `<div class="screen">
+      ${insHead(`<button class="icon-btn" id="card-add">${ICONS.plus}</button>`)}
+      <div class="filter-row ins-chips" style="margin-top:18px"><button class="fchip ${cardTab === 'credit' ? 'on' : ''}" data-ct="credit">Credit Card</button><button class="fchip ${cardTab === 'debit' ? 'on' : ''}" data-ct="debit">Debit Card</button></div>
+      ${body}
+      ${note ? `<div class="dim" style="font-size:13.5px;line-height:1.45;margin-top:16px;text-align:center">${note}<br>Only from expenses logged in Dime Dock. No bank sync. Only the last 4 digits are kept.</div>` : ''}
+    </div>${nav('insights')}`;
+    bindHead(root);
+    root.querySelectorAll('[data-ct]').forEach(b => b.addEventListener('click', () => { cardTab = b.dataset.ct; viewInsights(root); }));
+    root.querySelector('#card-add').addEventListener('click', () => addCardSheet(cardTab, () => viewInsights(root)));
+    root.querySelectorAll('[data-pay]').forEach(b => b.addEventListener('click', () => paySheet(b.dataset.pay, () => viewInsights(root))));
+  }
+  function paySheet(id, done) {
+    const sh = document.createElement('div'); sh.className = 'action-sheet';
+    sh.innerHTML = `<div class="as-body" style="padding-bottom:26px"><div class="sheet-handle"></div>
+      <div style="text-align:center;font-size:20px;font-weight:700;margin-top:4px">Record bill payment</div>
+      <div class="section-label" style="margin-top:14px">AMOUNT PAID TO THE CARD</div>
+      <input class="note-input" id="pb-amt" type="number" inputmode="decimal" placeholder="0">
+      <button class="save-btn" id="pb-save" style="margin-top:18px">Save</button>
+      <button class="as-btn" data-x="1" style="text-align:center;color:var(--dim)">Cancel</button></div>`;
+    document.body.appendChild(sh);
+    sh.addEventListener('click', async (e) => {
+      if (e.target === sh || e.target.dataset.x) { sh.remove(); return; }
+      if (e.target.id !== 'pb-save') return;
+      const v = +sh.querySelector('#pb-amt').value; if (!(v > 0)) { toast('Enter an amount'); return; }
+      const acc = await loadAcc(); const c = acc.cards.find(x => x.id === id); c.paid = (c.paid || 0) + v;
+      await DB.kvSet('accounts', acc); sh.remove(); toast('Payment recorded'); done();
+    });
+  }
+  function addCardSheet(kind, done) {
+    const credit = kind === 'credit';
+    const sh = document.createElement('div'); sh.className = 'action-sheet';
+    const f = (id, label, ph, type, extra) => `<div class="section-label" style="margin-top:12px">${label}</div><input class="note-input" id="${id}" placeholder="${ph}" ${type ? 'type="' + type + '" inputmode="decimal"' : ''} ${extra || ''}>`;
+    sh.innerHTML = `<div class="as-body" style="padding-bottom:26px;max-height:88vh;overflow-y:auto"><div class="sheet-handle"></div>
+      <div style="text-align:center;font-size:20px;font-weight:700;margin-top:4px">Add ${credit ? 'credit' : 'debit'} card</div>
+      <div class="dim" style="text-align:center;font-size:13px;margin-top:6px">Only the last 4 digits are kept. Never enter the full number or CVV.</div>
+      ${credit ? f('ac-name', 'CARD NAME', 'e.g. SBI Card') + f('ac-num', 'LAST 4 DIGITS', '1234', 'text', 'maxlength="4" inputmode="numeric"') + f('ac-lim', 'CREDIT LIMIT', '100000', 'number') + f('ac-due', 'AMOUNT USED RIGHT NOW', '0', 'number') + f('ac-day', 'BILL DUE DAY OF MONTH', '8', 'number')
+               : f('ac-name', 'BANK NAME', 'e.g. SBI Savings') + f('ac-num', 'LAST 4 DIGITS', '1234', 'text', 'maxlength="4" inputmode="numeric"') + f('ac-bal', 'BALANCE RIGHT NOW', '0', 'number') + f('ac-sub', 'UPI ID OR NOTE (OPTIONAL)', 'name@bank')}
+      <button class="save-btn" id="ac-save" style="margin-top:18px">Add card</button>
+      <button class="as-btn" data-x="1" style="text-align:center;color:var(--dim)">Cancel</button></div>`;
+    document.body.appendChild(sh);
+    const v = id => (sh.querySelector('#' + id) || {}).value || '';
+    sh.addEventListener('click', async (e) => {
+      if (e.target === sh || e.target.dataset.x) { sh.remove(); return; }
+      if (e.target.id !== 'ac-save') return;
+      const name = v('ac-name').trim(); if (!name) { toast('Give it a name'); return; }
+      if (/\d{8,}/.test(name.replace(/\s/g, '')) || /\d{8,}/.test(v('ac-sub').replace(/\s/g, ''))) { toast('Do not enter a full card number'); return; }
+      const raw = v('ac-num').replace(/\D/g, ''); if (raw.length > 4) { toast('Last 4 digits only'); return; }
+      const acc = await loadAcc();
+      if (credit) { const due = +v('ac-due') || 0; acc.cards.push({ id: 'cc' + uid(), name: name.toUpperCase(), due, opening: due, paid: 0, since: Date.now(), dueDate: Math.min(28, Math.max(1, +v('ac-day') || 1)), num: raw, limit: +v('ac-lim') || 100000 }); }
+      else { const bal = +v('ac-bal') || 0; acc.banks.push({ id: 'b' + uid(), name, sub: v('ac-sub'), bal, opening: bal, since: Date.now(), num: raw, letter: name[0].toUpperCase(), color: '#6ea8fe', bg: '#15293f' }); }
+      await DB.kvSet('accounts', acc); sh.remove(); toast('Card added'); done();
+    });
+  }
+  async function viewInsights(root) {
+    if (insTab === 'accounts') return viewCards(root);
+    const now = new Date();
+    const P = insPeriod(insRange, now);
+    const inR = (t, a, b) => t.type === 'expense' && t.ts >= a.getTime() && t.ts < b.getTime();
+    const mTx = TXS.filter(t => inR(t, P.st, P.en));
+    const pTx = TXS.filter(t => inR(t, P.pst, P.pen));
     const total = mTx.reduce((s, t) => s + t.amount, 0);
+    const pTotal = pTx.reduce((s, t) => s + t.amount, 0);
     const byCat = {};
     mTx.forEach(t => { byCat[t.category] = (byCat[t.category] || 0) + t.amount; });
-    const cats = Object.keys(byCat).sort((a, b) => byCat[b] - byCat[a]).slice(0, 4);
+    const allCats = Object.keys(byCat).sort((a, b) => byCat[b] - byCat[a]);
+    const cats = insAllCats ? allCats : allCats.slice(0, 4);
     const other = total - cats.reduce((s, c) => s + byCat[c], 0);
-    const segs = cats.map(c => ({ name: catById(c).name, v: byCat[c], color: catById(c).color }));
-    if (other > 0) segs.push({ name: 'Other', v: other, color: '#a48cf5' });
+    const segs = cats.map(c => ({ id: c, name: catById(c).name, v: byCat[c], color: catById(c).color }));
+    if (other > 0.5) segs.push({ id: '', name: 'Other', v: other, color: '#a48cf5' });
 
-    // donut
     const R = 78, C = 2 * Math.PI * R;
     let acc = 0;
     const arcs = segs.map(s => {
       const frac = total ? s.v / total : 0;
-      const dash = `${frac * C} ${C}`;
       const off = -acc * C + C * 0.25;
       acc += frac;
-      return `<circle cx="95" cy="95" r="${R}" fill="none" stroke="${s.color}" stroke-width="26" stroke-dasharray="${dash}" stroke-dashoffset="${off}"/>`;
+      return `<circle class="arc" data-seg="${esc(s.id)}" cx="95" cy="95" r="${R}" fill="none" stroke="${s.color}" stroke-width="26" stroke-dasharray="${frac * C} ${C}" stroke-dashoffset="${off}" style="cursor:pointer"/>`;
     }).join('');
-    const legend = segs.map(s => `<div class="li"><span class="dot" style="background:${s.color}"></span>${esc(s.name)}<b>${total ? Math.round(s.v / total * 100) : 0}%</b></div>`).join('');
+    const legend = segs.map(s => `<div class="li" data-seg="${esc(s.id)}" style="cursor:pointer"><span class="dot" style="background:${s.color}"></span>${esc(s.name)}<b>${total ? Math.round(s.v / total * 100) : 0}%</b></div>`).join('')
+      + (insAllCats && allCats.length > 4 ? '<div class="li" data-less="1" style="cursor:pointer;color:var(--acc);font-weight:700">Show fewer</div>' : '');
 
-    // 6 months bars
-    const months = [];
-    for (let i = 5; i >= 0; i--) {
-      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-      const sum = TXS.filter(t => t.type === 'expense' && monthKey(new Date(t.ts)) === monthKey(d)).reduce((s, t) => s + t.amount, 0);
-      months.push({ label: d.toLocaleDateString('en-IN', { month: 'short' }), sum, cur: i === 0 });
+    // bars
+    const buckets = [];
+    if (insRange === 'Week') {
+      for (let i = 6; i >= 0; i--) { const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i); buckets.push({ a: d, b: new Date(d.getTime() + 864e5), label: d.toLocaleDateString('en-IN', { weekday: 'short' }).slice(0, 2), full: d.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' }), cur: i === 0 }); }
+    } else {
+      const n = insRange === 'Year' ? 12 : (insRange === '3 months' ? 3 : 6);
+      for (let i = n - 1; i >= 0; i--) { const d = new Date(now.getFullYear(), now.getMonth() - i, 1); buckets.push({ a: d, b: new Date(d.getFullYear(), d.getMonth() + 1, 1), label: d.toLocaleDateString('en-IN', { month: 'short' }).slice(0, n > 6 ? 1 : 3), full: d.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' }), cur: i === 0 }); }
     }
-    const mMax = Math.max(...months.map(m => m.sum), 1);
-    const mbars = months.map(m => `<div class="bcol"><div class="bar ${m.cur ? 'today' : ''}" style="height:${Math.max(8, Math.round(m.sum / mMax * 110))}px"></div><div class="blab ${m.cur ? 'today' : ''}">${m.label}</div></div>`).join('');
-    const prev = months[months.length - 2].sum, cur = months[months.length - 1].sum;
-    const diff = prev ? Math.round((cur - prev) / prev * 100) : 0;
-    const diffHtml = diff <= 0 ? `<span class="accent">▼ ${Math.abs(diff)}% vs ${months[months.length - 2].label}</span>` : `<span style="color:var(--red)">▲ ${diff}% vs ${months[months.length - 2].label}</span>`;
+    buckets.forEach(k => { k.sum = TXS.filter(t => inR(t, k.a, k.b)).reduce((s, t) => s + t.amount, 0); });
+    if (insBar != null && insBar >= buckets.length) insBar = null;
+    const mMax = Math.max(...buckets.map(k => k.sum), 1);
+    const mbars = buckets.map((k, i) => `<div class="bcol" data-bar="${i}" style="cursor:pointer"><div class="bar ${k.cur || insBar === i ? 'today' : ''}" style="height:${Math.max(8, Math.round(k.sum / mMax * 110))}px;${insBar != null && insBar !== i ? 'opacity:.55' : ''}"></div><div class="blab ${k.cur || insBar === i ? 'today' : ''}">${k.label}</div></div>`).join('');
+    const barTitle = insRange === 'Week' ? 'LAST 7 DAYS' : insRange === 'Year' ? 'LAST 12 MONTHS' : insRange === '3 months' ? 'LAST 3 MONTHS' : 'LAST 6 MONTHS';
+    const diff = pTotal ? Math.round((total - pTotal) / pTotal * 100) : 0;
+    const vs = { Week: 'prev week', Month: 'last month', '3 months': 'prev 3 months', Year: 'prev year' }[insRange];
+    const diffHtml = !pTotal ? '<span class="dim">No earlier data</span>' : diff <= 0 ? `<span class="accent">▼ ${Math.abs(diff)}% vs ${vs}</span>` : `<span style="color:var(--red)">▲ ${diff}% vs ${vs}</span>`;
+    const selHtml = insBar != null ? `<div class="dim" style="margin-top:10px;font-size:15px;text-align:center"><b style="color:var(--text)">${esc(buckets[insBar].full)}</b> · ${INR(buckets[insBar].sum)}</div>` : '';
 
-    // top merchants
+    // merchants
     const byM = {};
     mTx.forEach(t => { (byM[t.merchant] = byM[t.merchant] || { v: 0, n: 0, cat: t.category }); byM[t.merchant].v += t.amount; byM[t.merchant].n++; });
-    const tops = Object.keys(byM).sort((a, b) => byM[b].v - byM[a].v).slice(0, 2);
-    const topHtml = tops.map(m => `<div class="acct-row">${avatar({ letter: m[0].toUpperCase(), color: catById(byM[m].cat).color, bg: catById(byM[m].cat).bg }, 'sm')}<div class="t-main" style="flex:1"><div class="t-name" style="font-size:18px;font-weight:700">${esc(m)}</div><div class="t-sub" style="margin-top:4px">${byM[m].n} payment${byM[m].n === 1 ? '' : 's'}</div></div><div class="t-amt" style="font-size:20px;font-weight:800">${INR(byM[m].v)}</div></div>`).join('');
+    const mKeys = Object.keys(byM).sort((a, b) => byM[b].v - byM[a].v);
+    const tops = insAllMerch ? mKeys.slice(0, 15) : mKeys.slice(0, 2);
+    const topHtml = tops.map(m => `<div class="acct-row" data-merch="${esc(m)}" style="cursor:pointer">${avatar({ letter: m[0].toUpperCase(), color: catById(byM[m].cat).color, bg: catById(byM[m].cat).bg }, 'sm')}<div class="t-main" style="flex:1"><div class="t-name" style="font-size:18px;font-weight:700">${esc(m)}</div><div class="t-sub" style="margin-top:4px">${byM[m].n} payment${byM[m].n === 1 ? '' : 's'}</div></div><div class="t-amt" style="font-size:20px;font-weight:800">${INR(byM[m].v)}</div></div>`).join('');
+
+    // callout
+    let callout = 'No spending in this period yet.', calCat = '';
+    if (allCats.length) {
+      calCat = allCats[0];
+      const nm = catById(calCat).name, pv = pTx.filter(t => t.category === calCat).reduce((s, t) => s + t.amount, 0);
+      const up = pv ? Math.round((byCat[calCat] - pv) / pv * 100) : 0;
+      callout = `${nm} is your biggest spend: ${INR(byCat[calCat])}, ${Math.round(byCat[calCat] / total * 100)}% of ${insRange === 'Month' ? 'spending in ' + P.label.replace(' so far', '') : P.label.toLowerCase()}.` + (pv && up >= 15 ? ` That is up ${up}% on the previous period.` : (pv && up <= -15 ? ` That is down ${Math.abs(up)}% on the previous period.` : ''));
+    }
 
     root.innerHTML = `<div class="screen">
-      <div class="row-between"><span class="h-title">Insights</span><button class="icon-btn">${ICONS.down}</button></div>
-      <div class="filter-row" style="margin-top:18px">${['Week', 'Month', '3 months', 'Year'].map(r => `<button class="fchip ${insRange === r ? 'on' : ''}" data-r="${r}">${r}</button>`).join('')}</div>
+      ${insHead(`<button class="icon-btn" id="ins-exp">${ICONS.down}</button>`)}
+      <div class="filter-row ins-chips" style="margin-top:18px">${['Week', 'Month', '3 months', 'Year'].map(r => `<button class="fchip ${insRange === r ? 'on' : ''}" data-r="${r}">${r}</button>`).join('')}</div>
       <div class="donut-card">
         <div class="donut-wrap">
           <svg width="190" height="190" viewBox="0 0 190 190">${arcs}</svg>
-          <div class="donut-c"><div class="dc-v">${total >= 1000 ? '₹' + (total / 1000).toFixed(1) + 'k' : INR(total)}</div><div class="dc-l">${now.toLocaleDateString('en-IN', { month: 'short' })} so far</div></div>
+          <div class="donut-c"><div class="dc-v">${total >= 1000 ? '₹' + (total / 1000).toFixed(1) + 'k' : INR(total)}</div><div class="dc-l">${esc(insRange === 'Month' ? P.label : P.label.replace('Last ', ''))}</div></div>
         </div>
-        <div class="legend">${legend}</div>
+        <div class="legend">${legend || '<div class="dim">No spending</div>'}</div>
       </div>
       <div class="months-card">
-        <div class="row-between"><span class="section-label">LAST 6 MONTHS</span>${diffHtml}</div>
-        <div class="bars mbars">${mbars}</div>
+        <div class="row-between"><span class="section-label">${barTitle}</span>${diffHtml}</div>
+        <div class="bars mbars" ${insRange === 'Year' ? 'style="gap:6px"' : ''}>${mbars}</div>
+        ${selHtml}
       </div>
-      <div class="row-between" style="margin-top:24px"><span class="h2">Top merchants</span><a style="font-weight:700">All</a></div>
+      <div class="row-between" style="margin-top:24px"><span class="h2">Top merchants</span>${mKeys.length > 2 ? `<a id="ins-all" style="font-weight:700;cursor:pointer">${insAllMerch ? 'Top 2' : 'All'}</a>` : ''}</div>
       <div style="margin-top:14px">${topHtml || '<div class="empty">No data yet</div>'}</div>
-      <div class="callout"><div class="cico">!</div><p>Food spend is running higher than your usual. Tea and snacks are most of it.</p></div>
+      <div class="callout" id="ins-call" style="cursor:pointer"><div class="cico">!</div><p>${esc(callout)}</p></div>
     </div>${nav('insights')}`;
-    root.querySelectorAll('[data-r]').forEach(b => b.addEventListener('click', () => { insRange = b.dataset.r; viewInsights(root); }));
+
+    bindHead(root);
+    const go = (cat, q) => { actQuery = q || ''; if (cat) { location.hash = '#/activity?cat=' + encodeURIComponent(cat); } else { actFilter = 'All'; location.hash = '#/activity'; } };
+    root.querySelectorAll('[data-r]').forEach(b => b.addEventListener('click', () => { insRange = b.dataset.r; insBar = null; insAllMerch = false; insAllCats = false; viewInsights(root); }));
+    root.querySelectorAll('[data-bar]').forEach(b => b.addEventListener('click', () => { const i = +b.dataset.bar; insBar = insBar === i ? null : i; viewInsights(root); }));
+    root.querySelectorAll('[data-seg]').forEach(b => b.addEventListener('click', () => {
+      const id = b.dataset.seg;
+      if (id) go(id); else { insAllCats = true; viewInsights(root); }
+    }));
+    const less = root.querySelector('[data-less]'); if (less) less.addEventListener('click', () => { insAllCats = false; viewInsights(root); });
+    root.querySelectorAll('[data-merch]').forEach(b => b.addEventListener('click', () => { actFilter = 'All'; go('', b.dataset.merch); }));
+    const all = root.querySelector('#ins-all'); if (all) all.addEventListener('click', () => { insAllMerch = !insAllMerch; viewInsights(root); });
+    root.querySelector('#ins-call').addEventListener('click', () => { if (calCat) go(calCat); });
+    root.querySelector('#ins-exp').addEventListener('click', () => {
+      const csv = insCsv(mTx.slice());
+      const sh = document.createElement('div'); sh.className = 'action-sheet';
+      sh.innerHTML = `<div class="as-body" style="padding-bottom:26px"><div class="sheet-handle"></div>
+        <div style="text-align:center;font-size:20px;font-weight:700;margin-top:4px">Export ${esc(insRange === 'Month' ? P.label : P.label.toLowerCase())}</div>
+        <div class="dim" style="text-align:center;margin:8px 0 12px">${mTx.length} expense${mTx.length === 1 ? '' : 's'} · ${INR(total)}</div>
+        <button class="as-btn" data-a="copy">Copy as CSV</button>
+        ${navigator.share ? '<button class="as-btn" data-a="share">Share</button>' : ''}
+        <button class="as-btn" data-x="1" style="text-align:center;color:var(--dim)">Cancel</button></div>`;
+      document.body.appendChild(sh);
+      sh.addEventListener('click', async (e) => {
+        if (e.target === sh || e.target.dataset.x) { sh.remove(); return; }
+        const a = e.target.dataset.a; if (!a) return;
+        if (!mTx.length) { toast('Nothing to export'); sh.remove(); return; }
+        if (a === 'copy') {
+          try { await navigator.clipboard.writeText(csv); toast('CSV copied'); }
+          catch (_) { const ta = document.createElement('textarea'); ta.value = csv; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); toast('CSV copied'); } catch (__) { toast('Could not copy'); } ta.remove(); }
+        } else { try { await navigator.share({ title: 'Dime Dock expenses', text: csv }); } catch (_) {} }
+        sh.remove();
+      });
+    });
   }
 
   /* ---------------- Car ---------------- */
@@ -487,44 +712,36 @@
 
   /* ---------------- Accounts (More) ---------------- */
   async function viewAccounts(root) {
-    const acc = await DB.kvSet ? await DB.kvGet('accounts', null) : null;
     const rec = await DB.kvGet('recurring', []);
     const now = new Date();
     const mTx = TXS.filter(t => t.type === 'expense' && monthKey(new Date(t.ts)) === monthKey(now));
-    const cc = acc.cards[0];
-    const usedPct = Math.min(100, Math.round(cc.due / cc.limit * 100));
-    const walletRows = acc.wallets.map(w => {
-      const wtx = mTx.filter(t => t.app === w.name || (w.name === 'Google Pay' && t.app === 'GPay'));
-      const sum = wtx.reduce((s, t) => s + t.amount, 0);
-      return `<div class="acct-row"><div class="avatar sm" style="background:${w.bg};color:${w.color}">${w.letter}</div>
-        <div style="flex:1"><div style="font-size:18px;font-weight:700">${esc(w.name)}</div><div class="t-sub" style="margin-top:4px">${wtx.length} payments this month</div></div>
-        <div style="font-size:20px;font-weight:800">${INR(sum)}</div></div>`;
-    }).join('');
-    const bankRows = acc.banks.map(b => `<div class="acct-row"><div class="avatar sm" style="background:${b.bg};color:${b.color}">${b.letter}</div>
-      <div style="flex:1"><div style="font-size:18px;font-weight:700">${esc(b.name)}</div><div class="t-sub" style="margin-top:4px">${esc(b.sub)}</div></div>
-      <div style="font-size:20px;font-weight:800">${INR(b.bal)}</div></div>`).join('');
-    const billRows = rec.map(r => `<div class="acct-row"><div class="avatar sm" style="background:${r.bg};color:${r.color}">${r.letter}</div>
-      <div style="flex:1"><div style="font-size:18px;font-weight:700">${esc(r.name)}</div><div class="t-sub" style="margin-top:4px">Monthly · ${r.day} ${now.toLocaleDateString('en-IN', { month: 'short' })}</div></div>
-      <div style="font-size:20px;font-weight:800">${INR(r.amount)}</div></div>`).join('');
-
+    const row = (letter, color, bg, title, sub, right, attrs) => `<div class="acct-row" ${attrs || ''}><div class="avatar sm" style="background:${bg};color:${color}">${letter}</div>
+      <div style="flex:1"><div style="font-size:18px;font-weight:700">${title}</div><div class="t-sub" style="margin-top:4px">${sub}</div></div>${right}</div>`;
+    const chev = '<span class="dim" style="font-size:22px">›</span>';
+    const billRows = rec.map(r => row(r.letter, r.color, r.bg, esc(r.name), `Monthly · ${r.day} ${now.toLocaleDateString('en-IN', { month: 'short' })}`, `<div style="font-size:20px;font-weight:800">${INR(r.amount)}</div>`)).join('');
     root.innerHTML = `<div class="screen">
-      <div class="row-between"><span class="h-title">Accounts</span><button class="icon-btn">${ICONS.plus}</button></div>
-      <div class="cc-card">
-        <div class="cc-top"><span>${esc(cc.name)}</span><span>Due ${cc.dueDate} ${now.toLocaleDateString('en-IN', { month: 'short' })}</span></div>
-        <div class="cc-amt">${INR(cc.due)} <small>due</small></div>
-        <div class="cc-num">•••• ${esc(cc.num)}</div>
+      <div class="row-between"><span class="h-title">More</span></div>
+      <div class="section-label" style="margin-top:22px">FEATURES</div>
+      <div style="margin-top:12px">
+        ${row('L', '#35dfa4', '#0f2f27', 'Loans &amp; EMIs', 'Track loans and pay EMIs', chev, 'data-nav="loans"')}
+        ${row('B', '#f5b04c', '#3a2c10', 'Budgets &amp; goals', 'Monthly limits per category', chev, 'data-nav="budgets"')}
+        ${row('C', '#6ea8fe', '#15293f', 'Car expenses', 'Fuel, service and more', chev, 'data-nav="car"')}
       </div>
-      <div class="limit-card">
-        <div class="row-between"><span class="dim">Credit limit used</span><span class="dim">${INR(cc.due)} / ${INR(cc.limit)}</span></div>
-        <div class="bar"><div style="width:${usedPct}%;background:linear-gradient(90deg,#35dfa4,#f5b04c)"></div></div>
-      </div>
-      <div class="h2" style="margin-top:26px">Bank &amp; UPI</div>
-      <div style="margin-top:14px">${bankRows}${walletRows}</div>
-      <div class="row-between" style="margin-top:24px"><span class="h2">Upcoming bills</span><a style="font-weight:700">Add</a></div>
+      <div class="h2" style="margin-top:26px">Upcoming bills</div>
       <div style="margin-top:14px">${billRows}</div>
-      <button class="cta-btn" style="background:var(--card2);color:var(--text);border:1px solid var(--line)" data-nav="loans">Loans &amp; EMIs →</button>
-      <button class="cta-btn" style="background:var(--card2);color:var(--text);border:1px solid var(--line);margin-top:12px" data-nav="budgets">Budgets &amp; goals →</button>
+      <div class="section-label" style="margin-top:26px">SETTINGS</div>
+      <div style="margin-top:12px">
+        ${row('+', '#a48cf5', '#241d3f', 'Add a category', 'Name, letter and colour', chev, 'id="mo-cat"')}
+        ${row('↓', '#35dfa4', '#0f2f27', 'Export all expenses', 'Copy as CSV, stays on this phone', chev, 'id="mo-exp"')}
+        ${row('i', '#9aa7b5', '#1c2530', 'About Dime Dock', 'Version 1.1 · all data stays on this device', '', '')}
+      </div>
     </div>${nav('accounts')}`;
+    root.querySelectorAll('[data-nav]').forEach(el => { if (el.classList.contains('acct-row')) el.style.cursor = 'pointer'; });
+    root.querySelector('#mo-cat').addEventListener('click', () => newCatSheet(() => {}));
+    root.querySelector('#mo-exp').addEventListener('click', async () => {
+      const csv = insCsv(TXS.filter(t => t.type === 'expense'));
+      try { await navigator.clipboard.writeText(csv); toast('CSV copied'); } catch (_) { toast('Could not copy'); }
+    });
   }
 
   /* ---------------- Budgets ---------------- */
@@ -1075,10 +1292,10 @@
     TXS = await DB.allTx();
     $app.innerHTML = '';
     await view($app, new URLSearchParams(qs || ''));
-    $app.querySelectorAll('[data-nav]').forEach(el => el.addEventListener('click', () => { location.hash = '#/' + el.dataset.nav; }));
     window.scrollTo(0, 0);
   }
 
+  document.addEventListener('click', (e) => { const el = e.target.closest && e.target.closest('[data-nav]'); if (el && $app.contains(el)) location.hash = '#/' + el.dataset.nav; });
   window.addEventListener('hashchange', route);
   (async function init() {
     await DB.open();
