@@ -234,6 +234,52 @@
 
   /* ---------------- Add ---------------- */
   const addState = { amount: '', cat: 'food', pay: 'upi', kind: 'expense', editId: null };
+  const CAT_COLORS = ['#f5b04c', '#6ea8fe', '#f06ba8', '#3fd68f', '#a48cf5', '#e5645f', '#3ec9b0', '#d8c94a', '#9aa7b5', '#ff8a5b'];
+  function tint(hex) {
+    const n = parseInt(hex.slice(1), 16), r = n >> 16, g = (n >> 8) & 255, b = n & 255;
+    const m = (c, base) => Math.round(base + (c - base) * 0.2);
+    return '#' + [m(r, 10), m(g, 15), m(b, 20)].map(v => v.toString(16).padStart(2, '0')).join('');
+  }
+  function newCatSheet(done) {
+    let color = CAT_COLORS[4];
+    const sh = document.createElement('div');
+    sh.className = 'action-sheet';
+    sh.innerHTML = `<div class="as-body" style="padding-bottom:26px">
+      <div class="sheet-handle"></div>
+      <div style="text-align:center;font-size:20px;font-weight:700;margin-top:4px">New category</div>
+      <div style="display:flex;justify-content:center;margin-top:14px"><div class="avatar" id="nc-prev" style="width:64px;height:64px;font-size:26px"></div></div>
+      <div class="section-label" style="margin-top:16px">NAME</div>
+      <input class="note-input" id="nc-name" maxlength="14" placeholder="e.g. Gym">
+      <div class="section-label" style="margin-top:14px">LETTER OR EMOJI</div>
+      <input class="note-input" id="nc-letter" maxlength="2" placeholder="G">
+      <div class="section-label" style="margin-top:14px">COLOUR</div>
+      <div class="nc-colors">${CAT_COLORS.map(c => `<button data-col="${c}" style="background:${c}"></button>`).join('')}</div>
+      <button class="save-btn" id="nc-save" style="margin-top:18px">Add category</button>
+      <button class="as-btn" data-x="1" style="text-align:center;color:var(--dim)">Cancel</button>
+    </div>`;
+    document.body.appendChild(sh);
+    const nameIn = sh.querySelector('#nc-name'), letIn = sh.querySelector('#nc-letter'), prev = sh.querySelector('#nc-prev');
+    const paint = () => {
+      const l = (letIn.value || nameIn.value[0] || '?').toUpperCase();
+      prev.textContent = l; prev.style.background = tint(color); prev.style.color = color;
+      sh.querySelectorAll('[data-col]').forEach(b => b.classList.toggle('on', b.dataset.col === color));
+    };
+    nameIn.addEventListener('input', paint); letIn.addEventListener('input', paint);
+    sh.querySelectorAll('[data-col]').forEach(b => b.addEventListener('click', () => { color = b.dataset.col; paint(); }));
+    paint();
+    sh.addEventListener('click', async (e) => {
+      if (e.target === sh || e.target.dataset.x) { sh.remove(); return; }
+      if (e.target.id !== 'nc-save') return;
+      const name = nameIn.value.trim();
+      if (!name) { toast('Give it a name'); return; }
+      const c = { id: 'c_' + uid(), name, letter: (letIn.value || name[0]).toUpperCase(), color, bg: tint(color), custom: true };
+      CATS.push(c);
+      const all = await DB.kvGet('customCats', []);
+      all.push(c); await DB.kvSet('customCats', all);
+      sh.remove(); toast('Category added'); done(c);
+    });
+  }
+
   async function viewAdd(root, params) {
     const editId = params.get('edit');
     if (editId) {
@@ -249,7 +295,7 @@
     const amtFmt = Number(int || 0).toLocaleString('en-IN') + (dec !== undefined ? '.' + dec : '');
 
     const catCells = CATS.map(c => `<button class="cp ${addState.cat === c.id ? 'on' : ''}" data-c="${c.id}">${avatar(c)}<span>${esc(c.name)}</span></button>`).join('') +
-      `<button class="cp"><div class="avatar" style="background:transparent;border:1.5px dashed #2a3542;color:var(--dim)">+</div><span>New</span></button>`;
+      (CATS.some(c => c.custom) ? '' : `<button class="cp" data-newcat="1"><div class="avatar" style="background:transparent;border:1.5px dashed #2a3542;color:var(--dim)">+</div><span>New</span></button>`);
 
     const pays = [
       { id: 'upi', t: 'UPI', s: 'PhonePe' },
@@ -270,8 +316,8 @@
       </div>
       <div class="amt-display"><span class="rs">₹</span>${amtFmt}</div>
       <div class="amt-date">Today, ${fmtDay(now)} · ${fmtTime(now)}</div>
-      <div class="section-label" style="margin-top:26px">CATEGORY</div>
-      <div class="cat-pick">${catCells}</div>
+      <div class="section-label cat-head" style="margin-top:26px"><span>CATEGORY</span>${CATS.some(c => c.custom) ? '<button class="new-pill" data-newcat="1">+ New</button>' : ''}</div>
+      <div class="cat-pick ${CATS.some(c => c.custom) ? 'scroll' : ''}">${catCells}</div>
       <div class="section-label" style="margin-top:24px">PAID WITH</div>
       <div class="pay-row">${payCells}</div>
       <div class="pad">
@@ -284,8 +330,10 @@
       </div>
     </div>`;
 
+    const selEl = root.querySelector('.cat-pick .cp.on'); if (selEl && selEl.scrollIntoView) selEl.scrollIntoView({ block: 'nearest' });
     root.querySelectorAll('[data-k]').forEach(b => b.addEventListener('click', () => { addState.kind = b.dataset.k; addState._keep = true; viewAdd(root, new URLSearchParams()); }));
     root.querySelectorAll('[data-c]').forEach(b => b.addEventListener('click', () => { addState.cat = b.dataset.c; addState._keep = true; viewAdd(root, new URLSearchParams()); }));
+    root.querySelectorAll('[data-newcat]').forEach(b => b.addEventListener('click', () => newCatSheet((c) => { addState.cat = c.id; addState._keep = true; viewAdd(root, new URLSearchParams()); })));
     root.querySelectorAll('[data-p]').forEach(b => b.addEventListener('click', () => { addState.pay = b.dataset.p; addState._keep = true; viewAdd(root, new URLSearchParams()); }));
     root.querySelectorAll('[data-n]').forEach(b => b.addEventListener('click', async () => {
       const n = b.dataset.n;
@@ -549,7 +597,7 @@
       Object.assign(parsed, parseReceiptText(text));
     }
 
-    const catChips = CATS.slice(0, 5).map(c => `<button class="fchip ${parsed.category === c.id ? 'on' : ''}" data-cc="${c.id}">${esc(c.name === 'Food' ? 'Food & Tea' : c.name)}</button>`).join('') + `<button class="fchip">+ New</button>`;
+    const catChips = CATS.slice(0, 5).map(c => `<button class="fchip ${parsed.category === c.id ? 'on' : ''}" data-cc="${c.id}">${esc(c.name === 'Food' ? 'Food & Tea' : c.name)}</button>`).join('') + `<button class="fchip" data-newcat-share="1">+ New</button>`;
 
     root.innerHTML = `<div style="padding-top:6px">
       <div class="crumb">PhonePe › Share › <b>Dime Dock</b></div>
@@ -578,6 +626,11 @@
       </div>
     </div>`;
 
+    const selCat = (id) => { parsed.category = id; root.querySelectorAll('[data-cc]').forEach(x => x.classList.toggle('on', x.dataset.cc === id)); };
+    root.querySelectorAll('[data-newcat-share]').forEach(b => b.addEventListener('click', () => newCatSheet((c) => {
+      const chip = document.createElement('button'); chip.className = 'fchip'; chip.dataset.cc = c.id; chip.textContent = c.name;
+      chip.addEventListener('click', () => selCat(c.id)); b.before(chip); selCat(c.id);
+    })));
     root.querySelectorAll('[data-cc]').forEach(b => b.addEventListener('click', () => {
       parsed.category = b.dataset.cc;
       root.querySelectorAll('[data-cc]').forEach(x => x.classList.toggle('on', x.dataset.cc === parsed.category));
@@ -1031,6 +1084,7 @@
     await DB.open();
     await K.seedIfEmpty();
     await K.seedLoans();
+    (await DB.kvGet('customCats', [])).forEach(c => { if (!CATS.find(x => x.id === c.id)) CATS.push(c); });
     if ('serviceWorker' in navigator && location.protocol.startsWith('http') && !window.KharchaNative) {
       try { navigator.serviceWorker.register('sw.js'); } catch (e) { /* non-fatal */ }
     }
@@ -1053,4 +1107,11 @@
     };
     window.__checkShare();
   })();
+})();
+
+// Keep the bottom bar fixed: hide it while a text field has focus (keyboard open)
+(function () {
+  const isField = el => el && /^(INPUT|TEXTAREA)$/.test(el.tagName) && !/^(checkbox|radio|file|button)$/.test(el.type || '');
+  document.addEventListener('focusin', e => { if (isField(e.target)) document.body.classList.add('kb'); });
+  document.addEventListener('focusout', () => setTimeout(() => { if (!isField(document.activeElement)) document.body.classList.remove('kb'); }, 50));
 })();
