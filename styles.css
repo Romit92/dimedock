@@ -273,3 +273,28 @@ a{color:var(--acc);text-decoration:none}
 .edit-row{display:flex;justify-content:space-between;align-items:center;padding:14px 0;border-bottom:1px solid var(--line);gap:10px}
 .edit-row label{color:var(--dim);font-size:15px;flex:none}
 .edit-row input{background:#0e141c;border:1px solid var(--line);border-radius:12px;padding:11px 14px;font-size:16px;color:var(--text);text-align:right;width:60%}
+
+/* ---------- Add expense: everything fits on one phone screen ---------- */
+.add-screen{height:100vh;height:100dvh;display:flex;flex-direction:column;padding:10px 16px calc(10px + env(safe-area-inset-bottom));box-sizing:border-box;overflow-y:auto;max-width:520px;margin:0 auto}
+.add-screen .icon-btn{width:40px;height:40px}
+.add-screen .seg{margin-top:8px;padding:3px}
+.add-screen .seg button{padding:9px;font-size:15px}
+.add-screen .amt-display{font-size:clamp(40px,7.5vh,64px);margin-top:clamp(6px,1.6vh,16px);letter-spacing:-1px}
+.add-screen .amt-display .rs{font-size:clamp(28px,5vh,40px)}
+.add-screen .amt-date{font-size:13.5px;margin-top:4px}
+.add-screen .section-label{margin-top:clamp(6px,1.6vh,14px) !important;font-size:11.5px}
+.add-screen .cat-pick{gap:clamp(4px,1vh,10px) 6px;margin-top:8px}
+.add-screen .cat-pick .cp{gap:3px}
+.add-screen .cat-pick .cp .avatar{width:clamp(38px,6vh,52px);height:clamp(38px,6vh,52px);font-size:19px}
+.add-screen .cat-pick .cp span{font-size:11.5px}
+.add-screen .pay-row{gap:8px;margin-top:8px}
+.add-screen .pay-opt{padding:8px 4px;border-radius:14px;min-height:46px}
+.add-screen .pay-opt .po-t{font-size:14.5px}
+.add-screen .pay-opt .po-s{font-size:11px;margin-top:1px}
+.add-screen .pad{flex:1 1 auto;min-height:190px;margin-top:clamp(8px,1.6vh,14px);gap:8px;grid-template-rows:repeat(4,minmax(40px,1fr))}
+.add-screen .pad button{padding:0;font-size:24px;border-radius:16px}
+.add-screen .pad button.pad-save{font-size:22px}
+.add-screen .pad button.pad-fn{font-size:20px}
+.add-screen .pad button svg{width:26px;height:26px}
+#app:has(.add-screen){padding-bottom:0}
+html:has(.add-screen),body:has(.add-screen){overflow:hidden}

@@ -259,7 +259,7 @@
     ];
     const payCells = pays.map(p => `<button class="pay-opt ${addState.pay === p.id ? 'on' : ''}" data-p="${p.id}"><div class="po-t ${addState.pay === p.id ? 'on2' : ''}">${p.t}</div>${p.s ? `<div class="po-s">${p.s}</div>` : ''}</button>`).join('');
 
-    root.innerHTML = `<div class="screen">
+    root.innerHTML = `<div class="screen add-screen">
       <div class="row-between">
         <button class="icon-btn" data-nav="home"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
         <span style="font-size:21px;font-weight:800">${addState.editId ? 'Edit' : 'Add'} expense</span>
