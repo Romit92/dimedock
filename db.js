@@ -34,6 +34,28 @@
     async loansAll() { return (await p(store('loans').getAll())) || []; },
     async putLoan(l) { return p(store('loans', 'readwrite').put(l)); },
     async delLoan(id) { return p(store('loans', 'readwrite').delete(id)); },
+    async dump() {
+      return { app: 'dimedock', v: 1, at: Date.now(), tx: await p(store('tx').getAll()), kv: await p(store('kv').getAll()), loans: await p(store('loans').getAll()) };
+    },
+    async restore(o) {
+      for (const n of ['tx', 'kv', 'loans']) await p(store(n, 'readwrite').clear());
+      for (const t of o.tx || []) await p(store('tx', 'readwrite').put(t));
+      for (const r of o.kv || []) await p(store('kv', 'readwrite').put(r));
+      for (const l of o.loans || []) await p(store('loans', 'readwrite').put(l));
+      await DB.kvSet('seeded.v2', true); await DB.kvSet('loans.v1', true);
+    },
+    async wipe() {
+      const keep = await DB.kvGet('profile', { name: 'Friend' });
+      const cc = await DB.kvGet('customCats', null);
+      for (const n of ['tx', 'kv', 'loans']) await p(store(n, 'readwrite').clear());
+      await DB.kvSet('profile', keep); if (cc) await DB.kvSet('customCats', cc);
+      await DB.kvSet('budget', { monthly: 30000, cats: {} });
+      await DB.kvSet('recurring', []); await DB.kvSet('goals', []);
+      await DB.kvSet('car', { model: 'My car', plate: '', odometer: 0, reminders: [], parkingThisMonth: 0 });
+      await DB.kvSet('accounts', { cards: [], banks: [], wallets: [
+        { id: 'w1', name: 'PhonePe', letter: 'P', color: '#a48cf5', bg: '#241d3f' }, { id: 'w2', name: 'Google Pay', letter: 'G', color: '#6ea8fe', bg: '#15293f' } ] });
+      await DB.kvSet('seeded.v2', true); await DB.kvSet('loans.v1', true);
+    },
   };
 
   /* ---------- helpers ---------- */
@@ -73,6 +95,7 @@
   async function seedIfEmpty() {
     const seeded = await DB.kvGet('seeded.v2', false);
     if (seeded) return;
+    await DB.wipe(); return;
     const rnd = mulberry32(20261205);
     const now = new Date();
     const txs = [];

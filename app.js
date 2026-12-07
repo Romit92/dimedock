@@ -101,9 +101,10 @@
     const byCat = {};
     mTx.forEach(t => { byCat[t.category] = (byCat[t.category] || 0) + t.amount; });
     const topCats = Object.keys(byCat).sort((a, b) => byCat[b] - byCat[a]).slice(0, 4);
+    ['food', 'groc', 'bills', 'shop'].forEach(c => { if (topCats.length < 4 && !topCats.includes(c)) topCats.push(c); });
     const catTiles = topCats.map(cid => {
       const c = catById(cid);
-      return `<button class="cat-tile" data-cat="${cid}">${avatar(c)}<span class="ct-name">${esc(c.name)}</span><span class="ct-amt">${INR(byCat[cid])}</span></button>`;
+      return `<button class="cat-tile" data-cat="${cid}">${avatar(c)}<span class="ct-name">${esc(c.name)}</span><span class="ct-amt">${INR(byCat[cid] || 0)}</span></button>`;
     }).join('');
 
     // next bill
@@ -191,13 +192,14 @@
     });
 
     root.innerHTML = `<div class="screen">
-      <div class="row-between"><span class="h-title">Activity</span><button class="icon-btn">${ICONS.search}</button></div>
+      <div class="row-between"><span class="h-title">Activity</span><button class="icon-btn" id="act-s">${ICONS.search}</button></div>
       <div class="search-box">${ICONS.search}<input id="act-q" placeholder="Search merchant, note or amount" value="${esc(actQuery)}"></div>
       <div class="filter-row">${chips.map(c => `<button class="fchip ${actFilter === c ? 'on' : ''}" data-f="${c}">${c}</button>`).join('')}</div>
       ${body || '<div class="empty">Nothing matches</div>'}
       <div class="hint-card">Tap an expense to edit, split or delete</div>
     </div>${nav('activity')}`;
 
+    root.querySelector('#act-s').addEventListener('click', () => { const q = root.querySelector('#act-q'); q.scrollIntoView({block:'center'}); q.focus(); });
     root.querySelector('#act-q').addEventListener('input', (e) => { actQuery = e.target.value; viewActivity(root, new URLSearchParams()); const inp = root.querySelector('#act-q'); inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); });
     root.querySelectorAll('[data-f]').forEach(b => b.addEventListener('click', () => { actFilter = b.dataset.f; viewActivity(root, new URLSearchParams()); }));
     bindTxActions(root);
@@ -224,17 +226,62 @@
         if (a === 'edit') { sh.remove(); location.hash = '#/add?edit=' + t.id; }
         if (a === 'note') {
           sh.remove();
-          const note = prompt2('Note for ' + t.merchant, t.note || '');
+          const note = await askText('Note for ' + t.merchant, t.note || '');
           if (note !== null) { t.note = note; await DB.putTx(t); route(); }
         }
       });
     }));
   }
-  function prompt2(label, val) {
-    // inline prompt replacement: sandbox-safe simple approach
-    const v = window.prompt ? null : null;
-    const r = (window.prompt && window.prompt(label, val));
-    return r;
+  function formSheet(title, fields, saveLabel, onSave, extra) {
+    const sh = document.createElement('div'); sh.className = 'action-sheet';
+    const fh = fields.map(f => {
+      let inp;
+      if (f.type === 'select') inp = `<select class="note-input" id="fs-${f.id}">${f.options.map(o => `<option value="${esc(o[0])}" ${o[0] === f.val ? 'selected' : ''}>${esc(o[1])}</option>`).join('')}</select>`;
+      else inp = `<input class="note-input" id="fs-${f.id}" placeholder="${esc(f.ph || '')}" value="${esc(f.val == null ? '' : String(f.val))}" ${f.type === 'number' ? 'type="number" inputmode="decimal"' : ''} ${f.max ? 'maxlength="' + f.max + '"' : ''}>`;
+      return `<div class="section-label" style="margin-top:12px">${f.label}</div>${inp}`;
+    }).join('');
+    const xb = (extra || []).map((x, k) => `<button class="as-btn ${x.danger ? 'danger' : ''}" data-xb="${k}" style="text-align:center">${x.label}</button>`).join('');
+    sh.innerHTML = `<div class="as-body" style="padding-bottom:26px;max-height:88vh;overflow-y:auto"><div class="sheet-handle"></div>
+      <div style="text-align:center;font-size:20px;font-weight:700;margin-top:4px">${title}</div>${fh}
+      <button class="save-btn" id="fs-save" style="margin-top:18px">${saveLabel}</button>${xb}
+      <button class="as-btn" data-x="1" style="text-align:center;color:var(--dim)">Cancel</button></div>`;
+    document.body.appendChild(sh);
+    sh.addEventListener('click', async (e) => {
+      if (e.target === sh || e.target.dataset.x) { sh.remove(); return; }
+      if (e.target.dataset.xb != null) { sh.remove(); extra[+e.target.dataset.xb].fn(); return; }
+      if (e.target.id !== 'fs-save') return;
+      const v = {}; fields.forEach(f => { v[f.id] = (sh.querySelector('#fs-' + f.id) || {}).value || ''; });
+      const ok = await onSave(v);
+      if (ok !== false) sh.remove();
+    });
+    return sh;
+  }
+  function confirmSheet(title, sub, label, fn) {
+    const sh = document.createElement('div'); sh.className = 'action-sheet';
+    sh.innerHTML = `<div class="as-body" style="padding-bottom:26px"><div class="sheet-handle"></div>
+      <div style="text-align:center;font-size:20px;font-weight:700;margin-top:4px">${title}</div>
+      <div class="dim" style="text-align:center;font-size:14px;margin:8px 12px 14px;line-height:1.45">${sub}</div>
+      <button class="as-btn danger" data-ok="1" style="text-align:center">${label}</button>
+      <button class="as-btn" data-x="1" style="text-align:center;color:var(--dim)">Cancel</button></div>`;
+    document.body.appendChild(sh);
+    sh.addEventListener('click', async (e) => {
+      if (e.target === sh || e.target.dataset.x) { sh.remove(); return; }
+      if (e.target.dataset.ok) { sh.remove(); await fn(); }
+    });
+  }
+  function askText(label, val) {
+    return new Promise(res => {
+      let done = false;
+      const sh = formSheet(label, [{ id: 'v', label: 'NOTE', ph: 'Add a note', val: val || '' }], 'Save', v => { done = true; res(v.v); });
+      sh.addEventListener('click', e => { if (!done && (e.target === sh || e.target.dataset.x)) { done = true; res(null); } });
+    });
+  }
+  function shareOut(text, name) {
+    try { if (window.KharchaNative && KharchaNative.shareText) { KharchaNative.shareText(text, name || 'Dime Dock'); return true; } } catch (_) {}
+    return false;
+  }
+  async function copyOut(text, ok) {
+    try { await navigator.clipboard.writeText(text); toast(ok || 'Copied'); } catch (_) { toast('Could not copy'); }
   }
 
   /* ---------------- Add ---------------- */
@@ -323,7 +370,7 @@
       <div class="row-between">
         <button class="icon-btn" data-nav="home"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
         <span style="font-size:21px;font-weight:800">${addState.editId ? 'Edit' : 'Add'} expense</span>
-        <button class="icon-btn">${ICONS.swap}</button>
+        <span class="icon-btn" style="visibility:hidden"></span>
       </div>
       <div class="seg">
         ${['expense', 'income', 'transfer'].map(k => `<button class="${addState.kind === k ? 'on' : ''}" data-k="${k}">${k[0].toUpperCase() + k.slice(1)}</button>`).join('')}
@@ -476,7 +523,7 @@
     let body = '', note = '';
     if (cardTab === 'credit') {
       body = st.credit.map(x => { const cc = x.c;
-        return `<div class="cc-card"><div class="cc-top"><span>${esc(cc.name)}</span><span>Due ${cc.dueDate} ${mo}</span></div>
+        return `<div class="cc-card" data-cid="${cc.id}"><div class="cc-top"><span>${esc(cc.name)}</span><span>Due ${cc.dueDate} ${mo}</span></div>
           <div class="cc-amt">${INR(x.used)} <small>used</small></div><div class="cc-num">•••• ${esc(cc.num)}</div></div>
           <div class="limit-card"><div class="row-between"><span class="dim">Credit limit used</span><span class="dim">${INR(x.used)} / ${INR(cc.limit)}</span></div>
           <div class="bar"><div style="width:${x.pct}%;background:linear-gradient(90deg,#35dfa4,#f5b04c)"></div></div>
@@ -486,7 +533,7 @@
       }).join('') || '<div class="empty" style="margin-top:30px">No credit cards yet</div>';
       if (st.credit.length) note = 'Used = amount when added + expenses you log on the card, minus payments you record.';
     } else {
-      body = st.debit.map(x => `<div class="cc-card dc-card"><div class="cc-top"><span>${esc(x.b.name).toUpperCase()}</span><span>DEBIT</span></div>
+      body = st.debit.map(x => `<div class="cc-card dc-card" data-bid="${x.b.id}"><div class="cc-top"><span>${esc(x.b.name).toUpperCase()}</span><span>DEBIT</span></div>
           <div class="cc-amt">${INR(x.bal)} <small>balance</small></div><div class="cc-num" style="font-size:16px;letter-spacing:1px">${x.b.num ? '•••• ' + esc(x.b.num) + ' · ' : ''}${esc(x.b.sub || '')}</div></div>
           <div class="limit-card"><div class="row-between"><span class="dim">Spent in ${mo}</span><b>${INR(x.month)}</b></div>
           <div class="row-between" style="margin-top:12px"><span class="dim">Money in, since ${fd(x.b.since)}</span><b>${INR(x.inn)}</b></div>
@@ -501,10 +548,18 @@
     </div>${nav('insights')}`;
     bindHead(root);
     root.querySelectorAll('[data-ct]').forEach(b => b.addEventListener('click', () => { cardTab = b.dataset.ct; viewInsights(root); }));
+    root.querySelectorAll('[data-cid],[data-bid]').forEach(el => el.addEventListener('click', (e) => {
+      if (e.target.closest('[data-pay]')) return;
+      const id = el.dataset.cid || el.dataset.bid;
+      confirmSheet('Remove this card?', 'Your logged expenses stay. Only the card and its balance tracking are removed.', 'Remove card', async () => {
+        const acc = await loadAcc(); acc.cards = (acc.cards || []).filter(c => c.id !== id); acc.banks = (acc.banks || []).filter(b => b.id !== id);
+        await DB.kvSet('accounts', acc); toast('Card removed'); viewInsights(root);
+      });
+    }));
     root.querySelector('#card-add').addEventListener('click', () => addCardSheet(cardTab, () => viewInsights(root)));
-    root.querySelectorAll('[data-pay]').forEach(b => b.addEventListener('click', () => paySheet(b.dataset.pay, () => viewInsights(root))));
+    root.querySelectorAll('[data-pay]').forEach(b => b.addEventListener('click', () => cardPaySheet(b.dataset.pay, () => viewInsights(root))));
   }
-  function paySheet(id, done) {
+  function cardPaySheet(id, done) {
     const sh = document.createElement('div'); sh.className = 'action-sheet';
     sh.innerHTML = `<div class="as-body" style="padding-bottom:26px"><div class="sheet-handle"></div>
       <div style="text-align:center;font-size:20px;font-weight:700;margin-top:4px">Record bill payment</div>
@@ -696,7 +751,7 @@
       <div class="r-tag" style="color:${r.tagColor}">${esc(r.tag)}</div></div>`).join('');
 
     root.innerHTML = `<div class="screen">
-      <div class="row-between"><button class="icon-btn" data-nav="home">${ICONS.back}</button><span style="font-size:21px;font-weight:800">Car</span><button class="icon-btn">${ICONS.swap}</button></div>
+      <div class="row-between"><button class="icon-btn" data-nav="home">${ICONS.back}</button><span style="font-size:21px;font-weight:800">Car</span><span class="icon-btn" style="visibility:hidden"></span></div>
       <div class="car-hero">
         <div class="ch-top">${esc(car.model)} · ${esc(car.plate)}</div>
         <div class="ch-amt">${INR(mTotal)} <small>this month</small></div>
@@ -709,10 +764,23 @@
       </div>
       <div class="h2" style="margin-top:26px">Reminders</div>
       <div style="margin-top:14px">${rems}</div>
-      <div class="row-between" style="margin-top:24px"><span class="h2">Fuel log</span><a style="font-weight:700">+ Add fill-up</a></div>
+      <div class="row-between" style="margin-top:24px"><span class="h2">Fuel log</span><a id="car-fill" style="font-weight:700">+ Add fill-up</a></div>
       <div style="margin-top:14px">${fuelRows || '<div class="empty">No fill-ups yet</div>'}</div>
       <button class="cta-btn" data-nav="add">+ Add car expense</button>
     </div>`;
+    root.querySelector('#car-fill').addEventListener('click', () => formSheet('Add fill-up', [
+      { id: 'a', label: 'AMOUNT PAID (₹)', type: 'number' }, { id: 'p', label: 'PRICE PER LITRE (₹)', type: 'number', ph: '100' },
+      { id: 'o', label: 'ODOMETER (km)', type: 'number', val: car.odometer || '' }, { id: 'm', label: 'PETROL PUMP (OPTIONAL)', ph: 'Fuel', max: 24 }], 'Save fill-up', async v => {
+      const amt = +v.a, ppl = +v.p, odo = Math.round(+v.o);
+      if (!(amt > 0) || !(ppl > 0) || !(odo > 0)) { toast('Fill amount, price and odometer'); return false; }
+      const prev = fuels[0]; if (prev && odo <= prev.fuel.odo) { toast('Odometer must be above ' + prev.fuel.odo); return false; }
+      await DB.putTx({ id: uid(), type: 'expense', merchant: v.m.trim() || 'Fuel', amount: amt, category: 'car', method: 'cash', app: '', account: '', note: '', ts: Date.now(), source: 'manual', fuel: { litres: Math.round(amt / ppl * 100) / 100, pricePerL: ppl, odo } });
+      car.odometer = Math.max(car.odometer || 0, odo); await DB.kvSet('car', car); toast('Fill-up saved'); route();
+    }));
+    const cm = root.querySelector('.ch-top'); if (cm) cm.addEventListener('click', () => formSheet('Your car', [
+      { id: 'm', label: 'MODEL', val: car.model, max: 24 }, { id: 'p', label: 'PLATE', val: car.plate, max: 14 }, { id: 'o', label: 'ODOMETER (km)', type: 'number', val: car.odometer }], 'Save', async v => {
+      car.model = v.m.trim() || car.model; car.plate = v.p.trim(); car.odometer = Math.max(0, +v.o || 0); await DB.kvSet('car', car); route();
+    }));
   }
 
   /* ---------------- Accounts (More) ---------------- */
@@ -793,6 +861,10 @@
       <div style="margin-top:12px">
         ${row('+', '#a48cf5', '#241d3f', 'Add a category', 'Name, letter and colour', chev, 'id="mo-cat"')}
         ${row('↓', '#35dfa4', '#0f2f27', 'Export all expenses', 'Copy as CSV, stays on this phone', chev, 'id="mo-exp"')}
+        ${row('⇪', '#6ea8fe', '#15293f', 'Back up data', 'Save everything as a file you keep', chev, 'id="mo-bk"')}
+        ${row('⇩', '#f5b04c', '#3a2c10', 'Restore from backup', 'Load a Dime Dock backup file', chev, 'id="mo-rs"')}
+        ${row('×', '#e5645f', '#3a1512', 'Start fresh', 'Clear sample data and begin with your own', chev, 'id="mo-fresh"')}
+        <input type="file" id="mo-file" accept="application/json,.json,text/plain" style="display:none">
         ${row('i', '#9aa7b5', '#1c2530', 'About Dime Dock', 'Version 1.1 · all data stays on this device', '', '')}
       </div>
     </div>${nav('accounts')}`;
@@ -800,8 +872,21 @@
     root.querySelector('#mo-cat').addEventListener('click', () => newCatSheet(() => {}));
     root.querySelector('#mo-exp').addEventListener('click', async () => {
       const csv = insCsv(TXS.filter(t => t.type === 'expense'));
-      try { await navigator.clipboard.writeText(csv); toast('CSV copied'); } catch (_) { toast('Could not copy'); }
+      if (!shareOut(csv, 'Dime Dock expenses')) await copyOut(csv, 'CSV copied');
     });
+    root.querySelector('#mo-bk').addEventListener('click', async () => {
+      const dump = JSON.stringify(await DB.dump());
+      if (!shareOut(dump, 'Dime Dock backup')) await copyOut(dump, 'Backup copied');
+    });
+    const fi = root.querySelector('#mo-file');
+    root.querySelector('#mo-rs').addEventListener('click', () => fi.click());
+    fi.addEventListener('change', async () => {
+      const f = fi.files[0]; if (!f) return;
+      let o; try { o = JSON.parse(await f.text()); } catch (_) { toast('Not a Dime Dock backup'); return; }
+      if (!o || o.app !== 'dimedock') { toast('Not a Dime Dock backup'); return; }
+      confirmSheet('Restore this backup?', 'Everything on this phone is replaced by the backup.', 'Restore', async () => { await DB.restore(o); toast('Restored'); location.hash = '#/home'; route(); });
+    });
+    root.querySelector('#mo-fresh').addEventListener('click', () => confirmSheet('Start fresh?', 'Removes all expenses, cards, loans, bills and budgets, sample ones included. Take a backup first if you want one.', 'Clear everything', async () => { await DB.wipe(); toast('Ready for your own data'); location.hash = '#/home'; route(); }));
   }
 
   /* ---------------- Budgets ---------------- */
@@ -822,39 +907,80 @@
       const s = mTx.filter(t => t.category === cid).reduce((x, t) => x + t.amount, 0);
       const p = Math.min(100, Math.round(s / budget.cats[cid] * 100));
       const over = s > budget.cats[cid];
-      return `<div class="cat-budget">
+      return `<div class="cat-budget" data-cb="${cid}">
         <div class="cb-row"><b>${esc(c.name)}</b><span class="dim">${INR(s)} / ${INR(budget.cats[cid])}</span></div>
         <div class="bar"><div style="width:${p}%;background:${over ? 'var(--red)' : c.color}"></div></div>
         ${over ? `<div class="over-text">Over by ${INR(s - budget.cats[cid])}</div>` : ''}
       </div>`;
     }).join('');
 
-    const recRows = rec.map(r => `<div class="acct-row"><div class="avatar sm" style="background:${r.bg};color:${r.color}">${r.letter}</div>
+    const recRows = rec.map(r => `<div class="acct-row" data-rec="${r.id}"><div class="avatar sm" style="background:${r.bg};color:${r.color}">${r.letter}</div>
       <div style="flex:1"><div style="font-size:18px;font-weight:700">${esc(r.name)}</div><div class="t-sub" style="margin-top:4px">Every month · ${r.day}th</div></div>
       <div style="font-size:20px;font-weight:800">${INR(r.amount)}</div></div>`).join('');
 
     const goalRows = goals.map(g => {
       const p = Math.min(100, Math.round(g.saved / g.target * 100));
-      return `<div class="cat-budget" style="margin-top:14px">
+      return `<div class="cat-budget" data-goal="${g.id}" style="margin-top:14px">
         <div class="cb-row"><b>${esc(g.name)}</b><span class="dim">${INR(g.saved)} / ${INR(g.target)}</span></div>
         <div class="bar"><div style="width:${p}%;background:linear-gradient(90deg,#35dfa4,#f5b04c)"></div></div>
       </div>`;
     }).join('');
 
     root.innerHTML = `<div class="screen">
-      <div class="row-between"><button class="icon-btn" data-nav="home">${ICONS.back}</button><span style="font-size:21px;font-weight:800">Budgets &amp; goals</span><button class="icon-btn">${ICONS.plus}</button></div>
+      <div class="row-between"><button class="icon-btn" data-nav="home">${ICONS.back}</button><span style="font-size:21px;font-weight:800">Budgets &amp; goals</span><button class="icon-btn" id="bd-month">${ICONS.plus}</button></div>
       <div class="budget-hero">
-        <div class="section-label">${now.toLocaleDateString('en-IN', { month: 'long' }).toUpperCase()} BUDGET</div>
+        <div class="section-label" id="bd-hero">${now.toLocaleDateString('en-IN', { month: 'long' }).toUpperCase()} BUDGET · TAP TO CHANGE</div>
         <div class="bh-amt">${INR(budget.monthly)}</div>
         <div class="bar" style="margin-top:18px"><div style="width:${pct}%;background:linear-gradient(90deg,#35dfa4 0%,#f5b04c 100%)"></div></div>
         <div class="dim" style="margin-top:12px;font-size:15.5px">${pct}% used · ${INR(safe)} safe to spend per day</div>
       </div>
       ${catRows}
-      <div class="row-between" style="margin-top:28px"><span class="h2">Recurring</span><a style="font-weight:700">Add</a></div>
+      <div style="margin-top:14px"><a id="bd-addcat" style="font-weight:700">+ Set a category limit</a></div>
+      <div class="row-between" style="margin-top:28px"><span class="h2">Recurring bills</span><a id="rec-add" style="font-weight:700">Add</a></div>
       <div style="margin-top:14px">${recRows}</div>
-      <div class="h2" style="margin-top:28px">Goals</div>
+      <div class="row-between" style="margin-top:28px"><span class="h2">Goals</span><a id="goal-add" style="font-weight:700">Add</a></div>
       ${goalRows}
     </div>`;
+    const redo = () => viewBudgets(root);
+    const catOpts = () => CATS.map(c => [c.id, c.name]);
+    const setMonthly = () => formSheet('Monthly budget', [{ id: 'm', label: 'AMOUNT (₹)', ph: '30000', type: 'number', val: budget.monthly }], 'Save', async v => {
+      const n = +v.m; if (!(n > 0)) { toast('Enter an amount'); return false; }
+      budget.monthly = n; await DB.kvSet('budget', budget); redo();
+    });
+    root.querySelector('#bd-month').addEventListener('click', setMonthly);
+    root.querySelector('#bd-hero').parentNode.addEventListener('click', setMonthly);
+    root.querySelector('#bd-addcat').addEventListener('click', () => formSheet('Category limit', [
+      { id: 'c', label: 'CATEGORY', type: 'select', options: catOpts(), val: 'food' }, { id: 'a', label: 'MONTHLY LIMIT (₹)', ph: '5000', type: 'number' }], 'Save', async v => {
+      const n = +v.a; if (!(n > 0)) { toast('Enter an amount'); return false; }
+      budget.cats[v.c] = n; await DB.kvSet('budget', budget); redo();
+    }));
+    root.querySelectorAll('[data-cb]').forEach(el => el.addEventListener('click', () => { const id = el.dataset.cb;
+      formSheet(esc(catById(id).name) + ' limit', [{ id: 'a', label: 'MONTHLY LIMIT (₹)', type: 'number', val: budget.cats[id] }], 'Save', async v => {
+        const n = +v.a; if (!(n > 0)) { toast('Enter an amount'); return false; }
+        budget.cats[id] = n; await DB.kvSet('budget', budget); redo();
+      }, [{ label: 'Remove limit', danger: true, fn: async () => { delete budget.cats[id]; await DB.kvSet('budget', budget); redo(); } }]); }));
+    const recForm = (r) => formSheet(r ? 'Edit bill' : 'Add recurring bill', [
+      { id: 'n', label: 'NAME', ph: 'e.g. Rent', val: r ? r.name : '', max: 24 }, { id: 'a', label: 'AMOUNT (₹)', type: 'number', val: r ? r.amount : '' },
+      { id: 'd', label: 'DAY OF MONTH (1-28)', type: 'number', val: r ? r.day : '' }], 'Save', async v => {
+      const n = v.n.trim(), a = +v.a, d = Math.min(28, Math.max(1, Math.round(+v.d)));
+      if (!n || !(a > 0) || !d) { toast('Fill name, amount and day'); return false; }
+      const list = await DB.kvGet('recurring', []);
+      if (r) { const x = list.find(q => q.id === r.id); x.name = n; x.amount = a; x.day = d; x.letter = n[0].toUpperCase(); }
+      else list.push({ id: 'r' + uid(), name: n, amount: a, day: d, letter: n[0].toUpperCase(), color: '#f5b04c', bg: '#3a2a10' });
+      await DB.kvSet('recurring', list); redo();
+    }, r ? [{ label: 'Delete bill', danger: true, fn: async () => { await DB.kvSet('recurring', (await DB.kvGet('recurring', [])).filter(q => q.id !== r.id)); redo(); } }] : null);
+    root.querySelector('#rec-add').addEventListener('click', () => recForm(null));
+    root.querySelectorAll('[data-rec]').forEach(el => el.addEventListener('click', () => recForm(rec.find(q => q.id === el.dataset.rec))));
+    const goalForm = (g) => formSheet(g ? 'Edit goal' : 'New goal', [
+      { id: 'n', label: 'NAME', ph: 'e.g. Laptop', val: g ? g.name : '', max: 24 }, { id: 't', label: 'TARGET (₹)', type: 'number', val: g ? g.target : '' },
+      { id: 's', label: 'SAVED SO FAR (₹)', type: 'number', val: g ? g.saved : 0 }], 'Save', async v => {
+      const n = v.n.trim(), t = +v.t, sv = Math.max(0, +v.s || 0); if (!n || !(t > 0)) { toast('Fill name and target'); return false; }
+      const list = await DB.kvGet('goals', []);
+      if (g) { const x = list.find(q => q.id === g.id); x.name = n; x.target = t; x.saved = sv; } else list.push({ id: 'g' + uid(), name: n, target: t, saved: sv });
+      await DB.kvSet('goals', list); redo();
+    }, g ? [{ label: 'Delete goal', danger: true, fn: async () => { await DB.kvSet('goals', (await DB.kvGet('goals', [])).filter(q => q.id !== g.id)); redo(); } }] : null);
+    root.querySelector('#goal-add').addEventListener('click', () => goalForm(null));
+    root.querySelectorAll('[data-goal]').forEach(el => el.addEventListener('click', () => goalForm(goals.find(q => q.id === el.dataset.goal))));
   }
 
   /* ---------------- Share capture ---------------- */
@@ -1100,7 +1226,7 @@
       </div>
     </div>`;
 
-    root.querySelector('#loan-edit').addEventListener('click', () => editLoanForm(root, l));
+    root.querySelector('#loan-edit').addEventListener('click', () => formSheet(esc(l.name), [], 'Edit details', async () => { editLoanForm(root, l); }, [{ label: 'Delete', danger: true, fn: () => confirmSheet('Delete this ' + (l.type === 'card' ? 'card' : 'loan') + '?', 'It is removed from this phone. This cannot be undone.', 'Delete', async () => { await DB.delLoan(l.id); toast('Deleted'); location.hash = '#/loans'; }) }]));
     const pp = root.querySelector('#part-pay');
     if (pp) pp.addEventListener('click', () => paySheet(root, l, true));
     root.querySelector('#pay-now').addEventListener('click', () => {
