@@ -6,6 +6,7 @@
   const { INR, INR2, sameDay, dayKey, monthKey, fmtTime, fmtDay, uid, CATS, catById } = K;
 
   const ICONS = {
+    bell: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>',
     home: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/></svg>',
     list: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg>',
     pie: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 1 0 9 9h-9z"/><path d="M15 3.5A6.5 6.5 0 0 1 20.5 9H15z"/></svg>',
@@ -114,6 +115,7 @@
       if (!nextBill || d < nextBill.days) nextBill = { name: l.name, amount: l.emi, days: d, loan: true };
     });
 
+    const alertCount = (await buildAlerts(now)).list.filter(a => a.days <= 7).length;
     const recent = [...TXS].filter(t => t.type === 'expense').sort((a, b) => b.ts - a.ts).slice(0, 2);
     const recentHtml = recent.map(t => {
       const d = new Date(t.ts);
@@ -127,7 +129,10 @@
           <div class="greet-date">${now.toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'short' })}</div>
           <div class="greet">Namaste, ${esc(prof.name)}</div>
         </div>
-        <div class="greet-avatar">${esc(prof.name[0] || 'R')}</div>
+        <div class="greet-right">
+          <button class="bell-btn" data-nav="alerts" aria-label="Notifications">${ICONS.bell}${alertCount ? `<span class="bell-badge">${alertCount}</span>` : ''}</button>
+          <button class="greet-avatar" data-nav="profile" aria-label="Profile">${esc((prof.name || 'R')[0].toUpperCase())}</button>
+        </div>
       </div>
       <div class="month-card" data-nav="budgets">
         <div class="mc-label">SPENT THIS MONTH</div>
@@ -137,7 +142,7 @@
       </div>
       <div class="stat-grid">
         <div class="stat-card"><div class="sc-label">SAFE TO SPEND TODAY</div><div class="sc-val accent">${INR(safe)}</div></div>
-        <div class="stat-card" data-nav="${nextBill && nextBill.loan ? 'loans' : 'accounts'}"><div class="sc-label">${nextBill && nextBill.loan ? 'NEXT EMI' : 'NEXT BILL'}</div><div class="sc-val">${nextBill ? INR(nextBill.amount) + ' <small>in ' + nextBill.days + 'd</small>' : '—'}</div></div>
+        <div class="stat-card" data-nav="${nextBill && nextBill.loan ? 'loans' : 'alerts'}"><div class="sc-label">${nextBill && nextBill.loan ? 'NEXT EMI' : 'NEXT BILL'}</div><div class="sc-val">${nextBill ? INR(nextBill.amount) + ' <small>in ' + nextBill.days + 'd</small>' : '—'}</div></div>
       </div>
       <div class="row-between" style="margin-top:26px"><span class="h2">Categories</span><a data-nav="activity" style="font-weight:700">Edit</a></div>
       <div class="cat-grid">${catTiles}</div>
@@ -711,14 +716,71 @@
   }
 
   /* ---------------- Accounts (More) ---------------- */
-  async function viewAccounts(root) {
+  async function buildAlerts(now) {
     const rec = await DB.kvGet('recurring', []);
+    const read = await DB.kvGet('alertsSeen', 0);
+    const dim = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+    const away = day => { let d = day - now.getDate(); if (d < 0) d += dim; return d; };
+    const list = [];
+    rec.forEach(r => list.push({ kind: 'bill', name: r.name, amount: r.amount, day: r.day, days: away(r.day), letter: r.letter, color: r.color, bg: r.bg }));
+    (await DB.loansAll()).filter(l => l.type !== 'card' && !l.autoDebit && l.lastPaidMonth !== monthKey(now)).forEach(l => list.push({ kind: 'emi', name: l.name + ' EMI', amount: l.emi, day: l.emiDay, days: away(l.emiDay), letter: l.letter, color: l.color, bg: l.bg, nav: 'loan?id=' + l.id }));
+    const acc = await DB.kvGet('accounts', null);
+    ((acc && acc.cards) || []).forEach(c => list.push({ kind: 'card', name: c.name + ' bill', amount: c.due, day: c.dueDate, days: away(c.dueDate), letter: 'C', color: '#6ea8fe', bg: '#15293f', nav: 'insights' }));
+    list.sort((a, b) => a.days - b.days);
+    return { list, read };
+  }
+  const dueText = d => d === 0 ? 'Due today' : d === 1 ? 'Due tomorrow' : `Due in ${d} days`;
+  async function viewAlerts(root) {
+    const now = new Date();
+    const { list } = await buildAlerts(now);
+    const mo = now.toLocaleDateString('en-IN', { month: 'short' });
+    const bills = list.filter(a => a.kind === 'bill');
+    const soon = list.filter(a => a.days <= 3);
+    const row = a => `<div class="acct-row" ${a.nav ? `data-nav="${a.nav}" style="cursor:pointer"` : ''}><div class="avatar sm" style="background:${a.bg};color:${a.color}">${esc(a.letter)}</div>
+      <div style="flex:1"><div style="font-size:18px;font-weight:700">${esc(a.name)}</div><div class="t-sub" style="margin-top:4px">${a.kind === 'bill' ? 'Monthly · ' + a.day + ' ' + mo + ' · ' : ''}${dueText(a.days)}</div></div>
+      <div style="font-size:20px;font-weight:800">${INR(a.amount)}</div></div>`;
+    const notif = soon.map(a => `<div class="notif"><span class="nd ${a.days === 0 ? 'hot' : ''}"></span><div><b>${esc(a.name)}</b> ${a.days === 0 ? 'is due today' : a.days === 1 ? 'is due tomorrow' : 'is due in ' + a.days + ' days'}, ${INR(a.amount)}</div></div>`).join('');
+    root.innerHTML = `<div class="screen">
+      <div class="row-between"><button class="icon-btn" data-nav="home" aria-label="Back">${ICONS.back}</button><span class="h-title" style="font-size:26px">Notifications</span><span style="width:44px"></span></div>
+      <div class="section-label" style="margin-top:22px">NEEDS ATTENTION</div>
+      <div class="notif-card">${notif || '<div class="dim" style="padding:6px 2px">Nothing due in the next 3 days.</div>'}</div>
+      <div class="h2" style="margin-top:26px">Upcoming bills</div>
+      <div style="margin-top:14px">${list.map(row).join('') || '<div class="empty">No bills yet</div>'}</div>
+      <div class="dim" style="font-size:13.5px;text-align:center;margin-top:18px">Bills, loan EMIs and card dues from your own data. Nothing is sent anywhere.</div>
+    </div>${nav('home')}`;
+  }
+  async function viewProfile(root) {
+    const prof = await DB.kvGet('profile', { name: 'Romit' });
+    const acc = await DB.kvGet('accounts', null) || { cards: [], banks: [] };
+    const loans = (await DB.loansAll()).filter(l => l.type !== 'card');
+    const first = TXS.length ? new Date(Math.min(...TXS.map(t => t.ts))) : new Date();
+    const since = first.toLocaleDateString('en-IN', { month: 'short', year: 'numeric' });
+    const stat = (v, l) => `<div class="stat-card"><div class="sc-val">${v}</div><div class="sc-label" style="margin-top:6px">${l}</div></div>`;
+    root.innerHTML = `<div class="screen">
+      <div class="row-between"><button class="icon-btn" data-nav="home" aria-label="Back">${ICONS.back}</button><span class="h-title" style="font-size:26px">Profile</span><span style="width:44px"></span></div>
+      <div style="display:flex;flex-direction:column;align-items:center;margin-top:24px">
+        <div class="greet-avatar" style="width:92px;height:92px;font-size:40px">${esc((prof.name || 'R')[0].toUpperCase())}</div>
+        <div style="font-size:26px;font-weight:800;margin-top:14px">${esc(prof.name)}</div>
+        <div class="dim" style="margin-top:4px">Tracking since ${since}</div>
+      </div>
+      <div class="section-label" style="margin-top:26px">YOUR NAME</div>
+      <input class="note-input" id="pf-name" maxlength="20" value="${esc(prof.name)}">
+      <button class="save-btn" id="pf-save" style="margin-top:14px">Save name</button>
+      <div class="stat-row" style="display:flex;gap:12px;margin-top:22px">${stat(TXS.length, 'ENTRIES')}${stat(acc.cards.length + acc.banks.length, 'CARDS')}${stat(loans.length, 'LOANS')}</div>
+      <div class="notif-card" style="margin-top:22px"><div class="dim" style="line-height:1.5">All your data stays on this phone. Dime Dock has no account and no sign-in. Only the last 4 digits of a card are ever kept.</div></div>
+    </div>${nav('home')}`;
+    root.querySelector('#pf-save').addEventListener('click', async () => {
+      const n = root.querySelector('#pf-name').value.trim(); if (!n) { toast('Enter a name'); return; }
+      await DB.kvSet('profile', { ...prof, name: n }); toast('Saved'); location.hash = '#/home';
+    });
+  }
+
+  async function viewAccounts(root) {
     const now = new Date();
     const mTx = TXS.filter(t => t.type === 'expense' && monthKey(new Date(t.ts)) === monthKey(now));
     const row = (letter, color, bg, title, sub, right, attrs) => `<div class="acct-row" ${attrs || ''}><div class="avatar sm" style="background:${bg};color:${color}">${letter}</div>
       <div style="flex:1"><div style="font-size:18px;font-weight:700">${title}</div><div class="t-sub" style="margin-top:4px">${sub}</div></div>${right}</div>`;
     const chev = '<span class="dim" style="font-size:22px">›</span>';
-    const billRows = rec.map(r => row(r.letter, r.color, r.bg, esc(r.name), `Monthly · ${r.day} ${now.toLocaleDateString('en-IN', { month: 'short' })}`, `<div style="font-size:20px;font-weight:800">${INR(r.amount)}</div>`)).join('');
     root.innerHTML = `<div class="screen">
       <div class="row-between"><span class="h-title">More</span></div>
       <div class="section-label" style="margin-top:22px">FEATURES</div>
@@ -727,8 +789,6 @@
         ${row('B', '#f5b04c', '#3a2c10', 'Budgets &amp; goals', 'Monthly limits per category', chev, 'data-nav="budgets"')}
         ${row('C', '#6ea8fe', '#15293f', 'Car expenses', 'Fuel, service and more', chev, 'data-nav="car"')}
       </div>
-      <div class="h2" style="margin-top:26px">Upcoming bills</div>
-      <div style="margin-top:14px">${billRows}</div>
       <div class="section-label" style="margin-top:26px">SETTINGS</div>
       <div style="margin-top:12px">
         ${row('+', '#a48cf5', '#241d3f', 'Add a category', 'Name, letter and colour', chev, 'id="mo-cat"')}
@@ -1282,7 +1342,7 @@
   /* ---------------- router ---------------- */
   const routes = {
     home: viewHome, activity: viewActivity, add: viewAdd, insights: viewInsights,
-    car: viewCar, accounts: viewAccounts, budgets: viewBudgets, share: viewShare,
+    car: viewCar, alerts: viewAlerts, profile: viewProfile, accounts: viewAccounts, budgets: viewBudgets, share: viewShare,
     loans: viewLoans, loan: viewLoanDetail, import: viewImport, review: viewReview,
   };
   async function route() {

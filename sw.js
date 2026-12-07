@@ -1,5 +1,5 @@
 /* Dime Dock service worker: offline shell + Android share target receiver */
-const CACHE = 'dimedock-v3';
+const CACHE = 'dimedock-v4';
 const SHELL = ['.', 'index.html', 'styles.css', 'app.js', 'db.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', (e) => {

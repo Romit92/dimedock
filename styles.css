@@ -326,3 +326,13 @@ html:has(.add-screen),body:has(.add-screen){overflow:hidden}
 .h-tabs button.on{color:var(--text)}
 .dc-card{background:linear-gradient(150deg,#12382f,#0f2a26 65%,#10161f);border-color:#1f5446}
 .dc-card .cc-top{color:#8fd9be}
+
+.greet-right{display:flex;align-items:center;gap:12px}
+button.greet-avatar{border:0;font-family:inherit;font-weight:800}
+.bell-btn{position:relative;width:48px;height:48px;border-radius:50%;background:var(--card);border:1px solid var(--line);color:var(--text);display:flex;align-items:center;justify-content:center}
+.bell-btn svg{width:23px;height:23px}
+.bell-badge{position:absolute;top:-3px;right:-3px;min-width:20px;height:20px;border-radius:10px;background:#ef5b5b;color:#fff;font-size:12px;font-weight:800;display:flex;align-items:center;justify-content:center;padding:0 5px;border:2px solid var(--bg,#080b10)}
+.notif-card{background:var(--card);border:1px solid var(--line);border-radius:22px;padding:16px;margin-top:12px}
+.notif{display:flex;gap:12px;align-items:flex-start;padding:8px 2px;font-size:16px;line-height:1.35}
+.notif+.notif{border-top:1px solid var(--line)}
+.nd{width:10px;height:10px;border-radius:50%;background:var(--acc);margin-top:6px;flex:none}.nd.hot{background:#ef5b5b}
