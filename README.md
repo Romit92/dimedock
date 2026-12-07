@@ -1,10 +1,10 @@
 # Dime Dock
 
-A money tracker that works on your phone and keeps everything there. Log expenses in a tap, track cards, loans and EMIs, set budgets and see where your money goes. No account, no sign-in, nothing uploaded.
+A money tracker that works on your phone and keeps everything there. Log expenses in a tap, track cards, loans and EMIs, set budgets and see where your money goes. No account, no sign-in, no server, nothing uploaded.
 
 Live app: https://romit92.github.io/dimedock/
 
-This repo is the app itself (HTML, CSS, JavaScript, local storage). The Android app is built from [dimedock-android](https://github.com/Romit92/dimedock-android).
+Android app: download `DimeDock.apk` from [Releases](https://github.com/Romit92/dimedock/releases/tag/v1.1).
 
 ## Run locally
 
